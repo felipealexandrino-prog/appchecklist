@@ -52,13 +52,23 @@ def reset_widgets() -> None:
 
 
 def invalidate_export_if_changed() -> None:
-    """A generated PDF is downloadable only while it matches current edits."""
+    """Só mantém download quando o PDF corresponde ao estado atualmente exibido."""
     if st.session_state.last_pdf_bytes is None:
         return
     current = state_digest(st.session_state.checklist_state)
     if current != st.session_state.last_pdf_digest:
         st.session_state.last_pdf_bytes = None
         st.session_state.last_pdf_digest = None
+
+
+def checklist_progress(state: dict) -> tuple[int, int]:
+    checked = 0
+    total = 0
+    for stage in state.get("stages", []):
+        checks = stage.get("checks", {})
+        total += len(checks)
+        checked += sum(1 for value in checks.values() if value)
+    return checked, total
 
 
 init_session()
@@ -69,7 +79,7 @@ with st.sidebar:
     uploaded = st.file_uploader(
         "Importar PDF já iniciado",
         type=["pdf"],
-        help="Use um PDF exportado anteriormente por este app.",
+        help="Use um PDF exportado anteriormente por este app. O estado editável e o histórico ficam dentro do próprio PDF.",
     )
     if uploaded is not None:
         data = uploaded.getvalue()
@@ -89,7 +99,7 @@ with st.sidebar:
                     reset_widgets()
                     for warning in warnings:
                         st.warning(warning)
-                    st.success("Checklist importado. O histórico anterior permanece bloqueado.")
+                    st.success("Checklist importado. O histórico anterior permanece bloqueado para edição.")
                     st.rerun()
                 except ChecklistPdfError as exc:
                     st.error(str(exc))
@@ -104,13 +114,7 @@ with st.sidebar:
         st.rerun()
 
     st.divider()
-    checked = sum(
-        1
-        for stage in state.get("stages", [])
-        for item in stage.get("items", [])
-        if item.get("checked")
-    )
-    total = sum(len(stage.get("items", [])) for stage in state.get("stages", []))
+    checked, total = checklist_progress(state)
     progress = checked / total if total else 0
     st.metric("Checkups concluídos", f"{checked}/{total}")
     st.progress(progress)
@@ -121,7 +125,9 @@ hero()
 page1, page2 = st.tabs(["Página 1 · Checklist", "Página 2 · Observações e histórico"])
 
 with page1:
-    render_page_intro("Página 1 — Cabeçalho operacional, 9 etapas da implantação e rodapé de confirmação.")
+    render_page_intro(
+        "Página 1 — Cabeçalho operacional, conteúdo integral das 9 etapas em grid de cards e confirmação geral da implantação."
+    )
     render_header_fields(state)
     st.divider()
     render_checklist_grid(state)
@@ -129,13 +135,15 @@ with page1:
     render_confirmation(state)
 
 with page2:
-    render_page_intro("Página 2 — Observações editáveis por etapa e histórico diário imutável.")
+    render_page_intro(
+        "Página 2 — 9 caixas de observações por etapa e seção imutável de Atualizações Diárias / Histórico."
+    )
     render_observations(state)
     st.divider()
     render_history(state)
 
-    # Any edit made after a PDF was generated invalidates that download. The
-    # user must finalize again so the exported document always matches the UI.
+    # Uma alteração posterior invalida o PDF anterior, evitando baixar um arquivo
+    # que não represente exatamente o checklist atualmente visível.
     invalidate_export_if_changed()
 
     st.divider()
@@ -143,9 +151,9 @@ with page2:
     st.markdown(
         """
         <div class="obj-finalization-note">
-            Para gerar o PDF atualizado, informe obrigatoriamente as duas frases do dia.
-            Elas serão gravadas em tamanho reduzido na seção <strong>Atualizações Diárias / Histórico</strong>
-            e ficarão bloqueadas nas próximas importações.
+            Para liberar o PDF atualizado, preencha obrigatoriamente as <strong>2 frases de atualização do dia</strong>.
+            Elas serão inseridas em menor escala na seção <strong>Atualizações Diárias / Histórico</strong> e,
+            nas próximas importações, permanecerão somente para leitura.
         </div>
         """,
         unsafe_allow_html=True,
@@ -153,21 +161,16 @@ with page2:
 
     fr = st.session_state.finalization_revision
     phrase_1 = st.text_area(
-        "Frase 1 — O que foi concluído/atualizado hoje? *",
+        "Frase 1 — Atualização do dia *",
         key=f"final:{fr}:phrase_1",
-        placeholder="Ex.: Cadastro de produtos revisado e saldos iniciais conferidos.",
+        placeholder="Descreva a primeira atualização obrigatória do dia.",
         height=86,
     )
     phrase_2 = st.text_area(
-        "Frase 2 — O que fica pendente ou qual é o próximo passo? *",
+        "Frase 2 — Atualização do dia *",
         key=f"final:{fr}:phrase_2",
-        placeholder="Ex.: Amanhã será realizado o teste completo de NFC-e e treinamento do caixa.",
+        placeholder="Descreva a segunda atualização obrigatória do dia.",
         height=86,
-    )
-    finalized_by = st.text_input(
-        "Responsável pela atualização (opcional)",
-        key=f"final:{fr}:by",
-        placeholder="Nome do responsável",
     )
 
     phrase_errors = validate_daily_phrases(phrase_1, phrase_2)
@@ -183,28 +186,26 @@ with page2:
             help=None if can_finalize else "Preencha as duas frases obrigatórias para liberar a finalização.",
         )
         if not can_finalize:
-            st.caption("Preencha as duas frases obrigatórias para liberar a geração do PDF.")
+            st.caption("O PDF só pode ser gerado depois que as duas frases obrigatórias forem preenchidas.")
 
         if finalize_clicked:
-            # Defensive validation remains here even though the button is disabled
-            # while invalid, protecting the business rule if the UI changes later.
             errors = validate_daily_phrases(phrase_1, phrase_2)
             if errors:
                 for error in errors:
                     st.error(error)
             else:
-                finalized_state = append_history_entry(state, phrase_1, phrase_2, finalized_by)
+                finalized_state = append_history_entry(state, phrase_1, phrase_2)
                 pdf_bytes = generate_pdf(finalized_state)
                 st.session_state.checklist_state = finalized_state
                 st.session_state.last_pdf_bytes = pdf_bytes
                 st.session_state.last_pdf_digest = state_digest(finalized_state)
                 st.session_state.finalization_revision += 1
-                st.success("Dia finalizado. As duas frases foram registradas no histórico e o PDF está pronto.")
+                st.success("Dia finalizado. As 2 frases foram registradas no histórico e o PDF foi liberado.")
                 st.rerun()
 
     with download_col:
         if st.session_state.last_pdf_bytes:
-            client = st.session_state.checklist_state.get("header", {}).get("cliente", "").strip()
+            client = st.session_state.checklist_state.get("header", {}).get("empresa_cliente", "").strip()
             safe_client = "".join(ch for ch in client if ch.isalnum() or ch in "-_ ").strip().replace(" ", "_")
             date_part = datetime.now().strftime("%Y-%m-%d")
             filename = f"checklist_implantacao_{safe_client or 'cliente'}_{date_part}.pdf"
@@ -215,6 +216,6 @@ with page2:
                 mime="application/pdf",
                 use_container_width=True,
             )
-            st.caption("O download corresponde exatamente ao estado finalizado acima.")
+            st.caption("O download corresponde ao estado finalizado acima.")
         else:
-            st.info("O download será liberado somente após finalizar o dia com as 2 frases obrigatórias.")
+            st.info("O download é liberado somente após a finalização com as 2 frases obrigatórias.")

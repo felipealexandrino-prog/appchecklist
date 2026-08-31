@@ -4,12 +4,14 @@ import base64
 import json
 import re
 import zlib
+from copy import deepcopy
 from io import BytesIO
 from typing import Any
 
 from pypdf import PdfReader
 
-from config.checklist_schema import SCHEMA_VERSION
+from config.checklist_schema import SCHEMA_VERSION, STAGES
+from models.checklist_state import new_state
 from modules.state_manager import verify_history_checksums
 
 
@@ -18,10 +20,7 @@ class ChecklistPdfError(ValueError):
 
 
 def _decode_json(data: bytes | str) -> dict[str, Any]:
-    if isinstance(data, bytes):
-        text = data.decode("utf-8")
-    else:
-        text = data
+    text = data.decode("utf-8") if isinstance(data, bytes) else data
     state = json.loads(text)
     if not isinstance(state, dict):
         raise ChecklistPdfError("O estado interno do PDF não é um objeto JSON válido.")
@@ -59,24 +58,130 @@ def _legacy_text_hint(reader: PdfReader) -> bool:
         return False
 
 
-def _normalize_state(state: dict[str, Any]) -> dict[str, Any]:
+def _stage_label_to_id(stage_schema: dict[str, Any]) -> dict[str, str]:
+    result: dict[str, str] = {}
+    rows: list[dict[str, Any]] = list(stage_schema.get("prelude", []))
+    for section in stage_schema.get("sections", []):
+        rows.extend(section.get("rows", []))
+    for row in rows:
+        if row.get("type") == "check":
+            result[str(row.get("label", "")).strip()] = row["id"]
+        elif row.get("type") == "inline_checks":
+            for item in row.get("items", []):
+                result[str(item.get("label", "")).strip()] = item["id"]
+    return result
+
+
+def _merge_current_schema(raw: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
+    for key in ("document_id", "created_at", "updated_at"):
+        if raw.get(key):
+            target[key] = raw[key]
+
+    raw_header = raw.get("header", {}) if isinstance(raw.get("header"), dict) else {}
+    for key in target["header"]:
+        if key in raw_header:
+            target["header"][key] = str(raw_header.get(key, ""))
+
+    raw_stage_by_id = {
+        str(stage.get("id")): stage
+        for stage in raw.get("stages", [])
+        if isinstance(stage, dict) and stage.get("id")
+    }
+    for target_stage in target["stages"]:
+        raw_stage = raw_stage_by_id.get(target_stage["id"])
+        if not raw_stage:
+            continue
+        if isinstance(raw_stage.get("checks"), dict):
+            for check_id in target_stage["checks"]:
+                if check_id in raw_stage["checks"]:
+                    target_stage["checks"][check_id] = bool(raw_stage["checks"][check_id])
+        if isinstance(raw_stage.get("fields"), dict):
+            for field_id in target_stage["fields"]:
+                if field_id in raw_stage["fields"]:
+                    target_stage["fields"][field_id] = str(raw_stage["fields"].get(field_id, ""))
+        if isinstance(raw_stage.get("footer"), dict):
+            for field_id in target_stage["footer"]:
+                if field_id in raw_stage["footer"]:
+                    target_stage["footer"][field_id] = str(raw_stage["footer"].get(field_id, ""))
+        target_stage["observations"] = str(raw_stage.get("observations", ""))
+
+    raw_conf = raw.get("confirmation", {}) if isinstance(raw.get("confirmation"), dict) else {}
+    for key in target["confirmation"]:
+        if key in raw_conf:
+            target["confirmation"][key] = str(raw_conf.get(key, ""))
+
+    if isinstance(raw.get("history"), list):
+        target["history"] = deepcopy(raw["history"])
+    return target
+
+
+def _migrate_legacy_schema(raw: dict[str, Any], target: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    warnings = [
+        "O PDF foi criado por uma versão anterior do checklist e foi migrado para o conteúdo integral atual."
+    ]
+    for key in ("document_id", "created_at", "updated_at"):
+        if raw.get(key):
+            target[key] = raw[key]
+
+    old_header = raw.get("header", {}) if isinstance(raw.get("header"), dict) else {}
+    header_map = {
+        "cliente": "empresa_cliente",
+        "responsavel_cliente": "responsavel",
+        "implantador": "tecnico_responsavel",
+        "data_inicio": "data_inicio",
+        "previsao_go_live": "data_entrega",
+        "ambiente": "observacoes_particularidades",
+    }
+    for old_key, new_key in header_map.items():
+        if old_header.get(old_key):
+            target["header"][new_key] = str(old_header[old_key])
+
+    old_stages = raw.get("stages", []) if isinstance(raw.get("stages"), list) else []
+    carried_old_checks = 0
+    for idx, target_stage in enumerate(target["stages"]):
+        if idx >= len(old_stages) or not isinstance(old_stages[idx], dict):
+            continue
+        old_stage = old_stages[idx]
+        target_stage["observations"] = str(old_stage.get("observations", ""))
+
+        # Só transporta checkups antigos quando o texto é exatamente igual ao
+        # checklist integral. Isso evita atribuir semanticamente um check antigo
+        # a um item novo diferente apenas por posição.
+        label_to_id = _stage_label_to_id(STAGES[idx])
+        for old_item in old_stage.get("items", []):
+            if not isinstance(old_item, dict):
+                continue
+            check_id = label_to_id.get(str(old_item.get("label", "")).strip())
+            if check_id:
+                target_stage["checks"][check_id] = bool(old_item.get("checked", False))
+                carried_old_checks += 1
+
+    if old_stages and carried_old_checks == 0:
+        warnings.append(
+            "Os checkups genéricos da versão antiga não tinham correspondência textual segura com os itens oficiais; "
+            "por isso não foram remapeados automaticamente. Observações e histórico foram preservados."
+        )
+
+    if isinstance(raw.get("history"), list):
+        target["history"] = deepcopy(raw["history"])
+
+    old_conf = raw.get("confirmation", {}) if isinstance(raw.get("confirmation"), dict) else {}
+    if old_conf.get("responsavel_implantacao"):
+        target["confirmation"]["responsavel_principal"] = str(old_conf["responsavel_implantacao"])
+
+    return target, warnings
+
+
+def _normalize_state(state: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    target = new_state()
     version = str(state.get("schema_version", ""))
-    if not version:
-        state["schema_version"] = SCHEMA_VERSION
-    state.setdefault("header", {})
-    state.setdefault("stages", [])
-    state.setdefault("confirmation", {})
-    state.setdefault("history", [])
-    return state
+    if version == SCHEMA_VERSION:
+        return _merge_current_schema(state, target), []
+    return _migrate_legacy_schema(state, target)
 
 
 def parse_pdf(data: bytes) -> tuple[dict[str, Any], list[str]]:
-    """Parse PDFs generated by this application.
-
-    Priority: embedded JSON attachment -> compressed custom metadata -> explicit
-    error for legacy/foreign PDFs. This avoids unreliable OCR or positional PDF
-    scraping for the application's own documents.
-    """
+    """Restaura PDFs gerados pelo app pelo JSON embutido, sem OCR."""
     try:
         reader = PdfReader(BytesIO(data))
     except Exception as exc:
@@ -86,15 +191,14 @@ def parse_pdf(data: bytes) -> tuple[dict[str, Any], list[str]]:
     if state is None:
         if _legacy_text_hint(reader):
             raise ChecklistPdfError(
-                "O PDF parece ser um checklist visual antigo, mas não possui o estado "
-                "estruturado embutido. Para migração fiel, gere-o uma vez por esta versão "
-                "ou implemente um parser específico para o modelo legado."
+                "O PDF parece ser um checklist visual, mas não possui o estado estruturado embutido. "
+                "A restauração automática fiel exige um PDF previamente exportado por esta aplicação."
             )
         raise ChecklistPdfError(
             "Este PDF não contém o estado estruturado do Checklist Inteligente. "
             "Importe um PDF anteriormente exportado por esta aplicação."
         )
 
-    state = _normalize_state(state)
-    warnings = verify_history_checksums(state)
-    return state, warnings
+    normalized, migration_warnings = _normalize_state(state)
+    warnings = migration_warnings + verify_history_checksums(normalized)
+    return normalized, warnings

@@ -6,43 +6,30 @@ from config.checklist_schema import BRAND
 
 
 def apply_styles() -> None:
-    """Apply theme-safe visual refinements.
-
-    Streamlit owns the active Light/Dark/System palette. Custom components use
-    Streamlit CSS variables instead of fixed page/card/text colors so a theme
-    change never leaves light surfaces with light text (or the inverse).
-    """
+    """Tema adaptativo sem conflito entre Light/Dark/System do Streamlit."""
     st.markdown(
         f"""
         <style>
-        /* -------------------------------------------------------------
-           Theme foundation: never hard-code the application's page colors.
-           These variables are updated by Streamlit when Light/Dark changes.
-           ------------------------------------------------------------- */
+        :root {{ color-scheme: light dark; }}
+
+        /* Streamlit controla as cores ativas. Nunca sobrescrevemos a página
+           com branco/preto fixo: isso evita texto branco em fundo claro. */
         .stApp,
         [data-testid="stAppViewContainer"],
         [data-testid="stMain"] {{
-            background: var(--background-color);
-            color: var(--text-color);
+            background: var(--background-color) !important;
+            color: var(--text-color) !important;
         }}
 
-        [data-testid="stHeader"] {{
-            background: transparent;
-        }}
+        [data-testid="stHeader"] {{ background: transparent; }}
 
         .block-container {{
-            max-width: 1380px;
-            padding-top: 1.25rem;
+            max-width: 1480px;
+            padding-top: 1.1rem;
             padding-bottom: 3rem;
         }}
 
-        /* Native headings/widgets must always follow the active theme. */
-        .stApp h1,
-        .stApp h2,
-        .stApp h3,
-        .stApp h4,
-        .stApp h5,
-        .stApp h6,
+        .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp h5, .stApp h6,
         [data-testid="stWidgetLabel"],
         [data-testid="stWidgetLabel"] p,
         [data-testid="stMarkdownContainer"],
@@ -50,57 +37,56 @@ def apply_styles() -> None:
         [data-testid="stCaptionContainer"],
         [data-testid="stMetricLabel"],
         [data-testid="stMetricValue"] {{
-            color: var(--text-color);
+            color: var(--text-color) !important;
         }}
 
-        /* Inputs remain native/direct-editing, only their palette is made
-           explicit so custom CSS cannot break Streamlit's theme contrast. */
+        /* Inputs continuam nativos e editáveis diretamente com um clique. */
         .stTextInput input,
-        .stTextArea textarea {{
+        .stTextArea textarea,
+        [data-baseweb="input"] input,
+        [data-baseweb="textarea"] textarea {{
             background: var(--secondary-background-color) !important;
             color: var(--text-color) !important;
+            -webkit-text-fill-color: var(--text-color) !important;
             caret-color: var(--primary-color) !important;
+            border-color: color-mix(in srgb, var(--text-color) 22%, transparent) !important;
         }}
 
         .stTextInput input::placeholder,
         .stTextArea textarea::placeholder {{
             color: var(--text-color) !important;
-            opacity: .48;
+            -webkit-text-fill-color: var(--text-color) !important;
+            opacity: .48 !important;
         }}
 
         .stSelectbox [data-baseweb="select"] > div {{
-            background: var(--secondary-background-color);
-            color: var(--text-color);
+            background: var(--secondary-background-color) !important;
+            color: var(--text-color) !important;
         }}
 
-        /* Bordered Streamlit containers are the visual cards used by stages. */
+        /* Cards do checklist. */
         div[data-testid="stVerticalBlockBorderWrapper"] {{
-            background: var(--secondary-background-color);
-            border-color: rgba(128, 128, 128, .25);
+            background: var(--secondary-background-color) !important;
+            color: var(--text-color) !important;
+            border-color: color-mix(in srgb, var(--text-color) 18%, transparent) !important;
             border-radius: 14px;
         }}
 
-        /* Checkbox text and clickable target stay fully native. */
         .stCheckbox label,
         .stCheckbox label p {{
             color: var(--text-color) !important;
             cursor: pointer;
         }}
 
-        /* Tabs represent the two original pages. */
-        .stTabs [data-baseweb="tab-list"] {{
-            gap: .35rem;
+        .stCheckbox [data-testid="stMarkdownContainer"] p {{
+            font-size: .84rem;
+            line-height: 1.22;
         }}
 
-        .stTabs [data-baseweb="tab"] {{
-            color: var(--text-color);
-        }}
+        .stTabs [data-baseweb="tab-list"] {{ gap: .35rem; }}
+        .stTabs [data-baseweb="tab"] {{ color: var(--text-color) !important; }}
+        .stTabs [aria-selected="true"] {{ color: var(--primary-color) !important; }}
 
-        .stTabs [aria-selected="true"] {{
-            color: var(--primary-color) !important;
-        }}
-
-        /* Brand header intentionally keeps institutional colors in both modes. */
         .obj-hero {{
             background: {BRAND['navy']};
             color: #FFFFFF;
@@ -109,85 +95,98 @@ def apply_styles() -> None:
             margin-bottom: 14px;
             box-shadow: 0 1px 2px rgba(0, 0, 0, .12);
         }}
-
-        .obj-hero strong {{
-            color: #FFFFFF;
-            font-size: 1.25rem;
-        }}
-
-        .obj-hero small {{
-            color: #FFFFFF;
-            opacity: .80;
-        }}
-
+        .obj-hero strong {{ color: #FFFFFF !important; font-size: 1.25rem; }}
+        .obj-hero small {{ color: #FFFFFF !important; opacity: .82; }}
         .obj-accent {{
-            width: 92px;
-            height: 4px;
-            border-radius: 99px;
-            background: {BRAND['orange']};
-            margin-top: 9px;
+            width: 92px; height: 4px; border-radius: 99px;
+            background: {BRAND['orange']}; margin-top: 9px;
         }}
 
         .obj-page-intro {{
-            color: var(--text-color);
-            opacity: .72;
+            color: var(--text-color) !important;
+            opacity: .70;
             font-size: .88rem;
             margin: -.2rem 0 .85rem 0;
         }}
 
-        .obj-muted {{
-            color: var(--text-color);
-            opacity: .66;
-            font-size: .86rem;
+        .obj-stage-title {{
+            color: var(--text-color) !important;
+            font-size: .96rem;
+            line-height: 1.22;
+            font-weight: 800;
+            margin: 0 0 .36rem 0;
+        }}
+        .obj-stage-title.compact {{ font-size: .88rem; margin-bottom: .45rem; }}
+
+        .obj-stage-objective {{
+            color: var(--text-color) !important;
+            font-size: .78rem;
+            line-height: 1.30;
+            opacity: .86;
+            padding: .46rem .55rem;
+            margin-bottom: .48rem;
+            border-left: 3px solid var(--primary-color);
+            background: color-mix(in srgb, var(--secondary-background-color) 88%, var(--primary-color) 12%);
+            border-radius: 0 8px 8px 0;
+        }}
+
+        .obj-stage-group {{
+            color: var(--text-color) !important;
+            font-size: .74rem;
+            line-height: 1.2;
+            font-weight: 800;
+            letter-spacing: .02em;
+            margin: .62rem 0 .20rem 0;
+        }}
+
+        .obj-stage-note {{
+            color: var(--text-color) !important;
+            font-size: .73rem;
+            line-height: 1.32;
+            opacity: .82;
+            padding: .42rem .52rem;
+            margin-top: .4rem;
+            border: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent);
+            border-radius: 8px;
+        }}
+
+        .obj-stage-footer-label {{
+            color: var(--text-color) !important;
+            font-size: .70rem;
+            font-weight: 800;
+            margin-top: .72rem;
+            padding-top: .45rem;
+            border-top: 1px solid color-mix(in srgb, var(--text-color) 16%, transparent);
         }}
 
         .obj-history {{
-            color: var(--text-color);
-            border: 1px solid rgba(128, 128, 128, .25);
-            background: var(--secondary-background-color);
+            color: var(--text-color) !important;
+            border: 1px solid color-mix(in srgb, var(--text-color) 18%, transparent);
+            background: var(--secondary-background-color) !important;
             border-radius: 12px;
             padding: 11px 13px;
             margin-bottom: 8px;
         }}
-
-        .obj-history strong {{
-            color: var(--text-color);
-        }}
-
+        .obj-history strong {{ color: var(--text-color) !important; }}
         .obj-history-date {{
-            color: var(--text-color);
-            opacity: .68;
-            font-size: .78rem;
-            font-weight: 700;
-            margin-bottom: 4px;
+            color: var(--text-color) !important;
+            opacity: .68; font-size: .78rem; font-weight: 700; margin-bottom: 4px;
         }}
-
-        .obj-lock {{
-            color: var(--text-color);
-            opacity: .55;
-            font-size: .75rem;
-            margin-top: 5px;
-        }}
+        .obj-lock {{ color: var(--text-color) !important; opacity: .55; font-size: .75rem; margin-top: 5px; }}
 
         .obj-finalization-note {{
-            color: var(--text-color);
+            color: var(--text-color) !important;
             border-left: 3px solid var(--primary-color);
-            background: var(--secondary-background-color);
+            background: var(--secondary-background-color) !important;
             border-radius: 0 10px 10px 0;
             padding: 10px 12px;
             margin: .2rem 0 1rem 0;
         }}
 
         div.stButton > button,
-        div[data-testid="stDownloadButton"] > button {{
-            border-radius: 10px;
-        }}
+        div[data-testid="stDownloadButton"] > button {{ border-radius: 10px; }}
+        div[data-testid="stDownloadButton"] > button {{ width: 100%; }}
 
-        div[data-testid="stDownloadButton"] > button {{
-            width: 100%;
-        }}
-
-        /* Keyboard usability / ISO 9241-110 support. */
         button:focus-visible,
         input:focus-visible,
         textarea:focus-visible,
@@ -198,13 +197,8 @@ def apply_styles() -> None:
         }}
 
         @media (max-width: 900px) {{
-            .block-container {{
-                padding-left: 1rem;
-                padding-right: 1rem;
-            }}
-            .obj-hero {{
-                padding: 16px 18px;
-            }}
+            .block-container {{ padding-left: 1rem; padding-right: 1rem; }}
+            .obj-hero {{ padding: 16px 18px; }}
         }}
         </style>
         """,

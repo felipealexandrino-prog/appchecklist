@@ -1,31 +1,24 @@
 # Arquitetura
 
 ## Objetivo
-Aplicação Streamlit sem banco de dados para editar, finalizar, exportar e reimportar um checklist de implantação ERP.
+Aplicação Streamlit sem banco de dados para editar, finalizar, exportar e reimportar o Checklist Inteligente de Implantação ERP da Objetivo Sistemas.
 
 ## Componentes
-- `app.py`: composição da aplicação e fluxo de sessão.
-- `components/`: UI e estilos. Nenhuma regra de PDF fica aqui.
-- `config/`: schema de campos, etapas, textos e identidade visual.
-- `models/`: criação/estrutura do estado em memória.
-- `modules/state_manager.py`: histórico, hash e operações de estado.
-- `modules/pdf_generator.py`: PDF A4 landscape + estado JSON embutido.
-- `modules/pdf_parser.py`: restauração determinística do estado.
-- `modules/validators.py`: validação das duas frases e upload.
-- `tests/`: testes de regressão e round-trip PDF -> estado.
+- `app.py`: composição da aplicação, sessão, importação e finalização.
+- `components/`: UI, grid de cards, observações e CSS adaptativo Light/Dark.
+- `config/checklist_schema.py`: fonte única do conteúdo integral das 9 etapas.
+- `models/checklist_state.py`: geração do estado completo em memória.
+- `modules/state_manager.py`: append do histórico, checksums e digest do estado.
+- `modules/pdf_generator.py`: PDF A4 Landscape em duas páginas principais + continuações quando necessárias.
+- `modules/pdf_parser.py`: restauração determinística e migração de versões anteriores.
+- `modules/validators.py`: regras de upload e obrigatoriedade das duas frases.
+- `tests/`: regressão de conteúdo, layout, histórico e round-trip.
 
 ## Persistência sem banco
-O PDF é o artefato de continuidade. Cada exportação contém:
-1. representação visual do checklist;
-2. `checklist_state.json` como anexo interno do PDF;
-3. cópia compactada do estado em metadado customizado como fallback.
+Cada PDF contém a representação visual, um `checklist_state.json` anexado internamente e uma cópia compactada em metadados. A restauração usa o estado estruturado, não OCR.
 
-A importação tenta primeiro o anexo e depois o metadado. Isso evita OCR e parsing posicional frágil.
+## Schema e conteúdo
+O schema 2.0 representa as 9 etapas oficiais, 80 checkboxes, campos auxiliares e rodapés. UI e PDF leem a mesma fonte, reduzindo risco de divergência.
 
-## Imutabilidade histórica
-Entradas anteriores não são exibidas em widgets editáveis. Uma nova finalização sempre faz append de um novo registro. Cada registro contém checksum SHA-256 para detecção de corrupção acidental.
-
-Limite técnico: sem persistência externa ou assinatura com segredo do servidor, a imutabilidade é garantida pela aplicação, não contra adulteração manual deliberada do arquivo PDF fora do sistema.
-
-## Evolução do schema
-`schema_version` faz parte do estado. Para futuras versões, o parser deve introduzir funções de migração antes de popular a interface.
+## Histórico
+A finalização sempre acrescenta um novo registro. Entradas antigas são exibidas somente para leitura e possuem checksum SHA-256. A garantia é de aplicação; adulteração manual externa requer persistência/assinatura com segredo para ser impedida criptograficamente.

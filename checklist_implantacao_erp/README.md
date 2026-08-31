@@ -1,13 +1,16 @@
 # Checklist Inteligente de Implantação ERP — Objetivo Sistemas
 
-Web app em Python + Streamlit, sem banco de dados, com edição direta do checklist, histórico diário imutável na interface e persistência transportável pelo próprio PDF.
+Web app em **Python + Streamlit**, sem banco de dados, para editar o checklist oficial de implantação, gerar PDF A4 Landscape e continuar a edição posteriormente importando o próprio PDF.
 
-## 1. Arquitetura de pastas
+A versão atual contém **na íntegra** o conteúdo operacional informado pela Objetivo Sistemas: 9 etapas, subgrupos, objetivos, notas, campos específicos, rodapé individual de cada card, confirmação geral e 9 áreas de observações. Nenhum item do checklist é resumido no PDF.
+
+## 1. Arquitetura
 
 ```text
 checklist_implantacao_erp/
 ├── app.py
 ├── requirements.txt
+├── requirements-dev.txt
 ├── .streamlit/
 │   └── config.toml
 ├── components/
@@ -28,55 +31,83 @@ checklist_implantacao_erp/
 │   └── validators.py
 ├── tests/
 │   ├── test_history.py
+│   ├── test_pdf_layout.py
 │   ├── test_roundtrip.py
+│   ├── test_schema_content.py
 │   └── test_validation.py
 └── docs/
     ├── architecture.md
     └── quality.md
 ```
 
-## 2. Regra de persistência
+## 2. Conteúdo integral do checklist
 
-Não existe banco de dados. O estado vive em `st.session_state` durante o uso e é persistido no PDF exportado.
+`config/checklist_schema.py` é a fonte única dos textos oficiais. Ele contém:
 
-O gerador cria o PDF visual A4 landscape e insere o arquivo `checklist_state.json` dentro do próprio PDF. Uma cópia compactada também é gravada em metadados. Ao reimportar, o parser recupera o JSON e repopula a interface.
+- Cabeçalho operacional com Empresa / Cliente, Responsável, WhatsApp, Técnico Responsável, datas e particularidades;
+- 9 etapas completas com objetivos e todos os subgrupos;
+- **80 checkboxes** operacionais;
+- campos específicos como Integrações e Responsável pela tratativa;
+- Início, Conclusão e Assinatura no rodapé de cada uma das 9 etapas;
+- Confirmação Geral da Implantação;
+- 9 observações independentes da Página 2.
 
-Essa estratégia é muito mais confiável do que tentar inferir checkboxes e textos pelas coordenadas do PDF.
+O gerador de PDF consome diretamente esse mesmo schema. Assim, a interface e o documento impresso não mantêm versões separadas dos textos.
 
-## 3. Histórico diário
+## 3. Interface Light / Dark / System
 
-Para gerar um novo PDF é obrigatório preencher exatamente os dois campos de atualização diária. Ao finalizar:
-
-- um novo registro é acrescentado ao histórico;
-- registros anteriores continuam somente leitura;
-- o PDF é regenerado com o histórico;
-- o download é liberado.
-
-O PDF mantém duas páginas principais. Se o histórico crescer além da área legível da página 2, páginas de continuação são adicionadas automaticamente para não perder informação nem reduzir a fonte a um tamanho impraticável.
-
-
-## 3.1 Interface Light / Dark / System
-
-O app não força mais fundo ou cor de texto fixos. Os componentes customizados usam as variáveis de tema do próprio Streamlit:
+O CSS não força fundo branco nem texto preto na página. A interface utiliza as variáveis do tema ativo do Streamlit:
 
 - `var(--background-color)`
 - `var(--secondary-background-color)`
 - `var(--text-color)`
 - `var(--primary-color)`
 
-Assim, a troca entre **System**, **Light** e **Dark** mantém títulos, rótulos, checkboxes, campos de texto, observações e histórico legíveis. O arquivo `.streamlit/config.toml` define somente a cor institucional primária e a fonte; a paleta de fundo/texto fica sob controle do tema ativo do Streamlit.
+Inputs, textareas, checkboxes, cards, tabs, títulos e histórico acompanham Light/Dark/System. Os campos permanecem nativos do Streamlit: clicou, já pode digitar; checkboxes respondem com um clique e não existe `st.form` intermediário.
 
-A edição não usa `st.form`: checkboxes respondem com um clique e campos de texto/observações são editáveis diretamente ao receber foco.
+## 4. Estrutura visual
 
-## 4. Ajustar o checklist oficial
+### Página 1
 
-O checklist original não está acoplado ao código. Para trocar os títulos e itens pelos textos exatos do documento oficial, altere somente:
+1. Cabeçalho Operacional;
+2. grid 3 × 3 com as 9 etapas completas;
+3. rodapé de cada card com Início, Conclusão e Assinatura;
+4. Confirmação Geral da Implantação.
 
-`config/checklist_schema.py`
+### Página 2
 
-As 9 etapas e os campos do cabeçalho ficam centralizados nesse arquivo.
+1. 9 caixas de observações, uma para cada etapa;
+2. seção **Atualizações Diárias / Histórico**.
 
-## 5. Executar localmente
+O PDF é gerado em **A4 Landscape**. As duas páginas acima são sempre as páginas principais. Se um usuário inserir observações ou acumular histórico em quantidade fisicamente maior que a área disponível, o sistema adiciona páginas de continuação em vez de descartar ou cortar informação.
+
+## 5. Regra obrigatória de finalização diária
+
+O PDF para download só é liberado quando as duas frases de atualização do dia forem preenchidas.
+
+Ao finalizar:
+
+1. as duas frases são anexadas ao histórico;
+2. o PDF é regenerado;
+3. as frases aparecem em tamanho reduzido em `Atualizações Diárias / Histórico`;
+4. o download é liberado;
+5. qualquer edição posterior invalida o PDF anterior, exigindo nova finalização.
+
+Ao reimportar o PDF, entradas anteriores do histórico não são expostas em campos editáveis. Checkups, cabeçalho, campos das etapas, rodapés e observações continuam editáveis.
+
+## 6. Persistência sem banco de dados
+
+O estado vive em `st.session_state` durante a sessão. Cada PDF exportado contém:
+
+1. a representação visual imprimível;
+2. `checklist_state.json` embutido como anexo interno;
+3. uma cópia compactada do estado em metadado customizado como fallback.
+
+Na importação, o app recupera o JSON embutido. Não há OCR nem tentativa de adivinhar checkboxes por coordenadas.
+
+A versão atual também possui migração defensiva para PDFs gerados pela versão anterior do projeto: histórico e observações são preservados; checkups antigos só são transportados quando existe correspondência textual segura.
+
+## 7. Executar localmente
 
 Recomendado: Python 3.12+.
 
@@ -102,33 +133,34 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-O navegador abrirá normalmente em `http://localhost:8501`.
-
-## 6. Rodar testes
-
-Instale pytest apenas no ambiente de desenvolvimento:
+## 8. Testes
 
 ```bash
-pip install pytest
-pytest -q
+pip install -r requirements-dev.txt
+python -m pytest -q
 ```
 
-O teste principal valida o ciclo completo: estado -> PDF -> importação -> estado.
+A suíte valida:
 
-## 7. Deploy no Streamlit Community Cloud
+- obrigatoriedade das duas frases;
+- histórico por append e checksums;
+- round-trip `estado → PDF → estado`;
+- A4 Landscape e estrutura das páginas;
+- presença do conteúdo oficial no schema;
+- presença dos textos oficiais no PDF renderizado/extrável;
+- total de 9 etapas e 80 checkboxes.
 
-1. Crie um repositório GitHub.
-2. Envie todos os arquivos desta pasta para a raiz do repositório.
-3. Confirme que `requirements.txt` e `.streamlit/config.toml` estão versionados.
-4. No Streamlit Community Cloud, crie um novo app apontando para o repositório.
-5. Defina `app.py` como entrypoint.
-6. Use uma versão de Python compatível com as dependências do `requirements.txt`.
-7. Faça o deploy.
+## 9. Deploy no Streamlit Community Cloud
 
-Não é necessário `packages.txt`, banco, volume persistente ou serviço externo para esta versão.
+1. Crie um repositório no GitHub.
+2. Envie esta pasta para o repositório.
+3. Confirme `requirements.txt` e `.streamlit/config.toml` versionados.
+4. No Streamlit Community Cloud, escolha **Create app**.
+5. Selecione o repositório e use `app.py` como entrypoint.
+6. Faça o deploy.
 
-## 8. Limitações deliberadas
+Não é necessário banco, volume persistente ou serviço externo.
 
-- PDFs externos ou PDFs antigos sem o estado JSON embutido não podem ser restaurados fielmente de forma genérica.
-- A imutabilidade histórica é aplicada pela interface. Sem uma fonte persistente externa ou assinatura HMAC com segredo do servidor, não é possível impedir que alguém tecnicamente altere o arquivo PDF fora da aplicação.
-- O conteúdo-base das 9 etapas é um modelo funcional; substitua-o pelo texto oficial em `config/checklist_schema.py` quando o PDF original estiver disponível.
+## 10. Observação de segurança e imutabilidade
+
+O histórico é imutável **pela aplicação**: registros anteriores não recebem widgets de edição e cada registro possui checksum SHA-256 para detecção de alteração acidental. Como o projeto deliberadamente não possui banco nem segredo persistente no servidor, não é possível garantir imutabilidade criptográfica contra alguém que deliberadamente edite o arquivo PDF/JSON fora do sistema.
