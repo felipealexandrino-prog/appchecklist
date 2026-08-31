@@ -22,3 +22,17 @@ O projeto foi organizado para se alinhar a princípios públicos das famílias I
 - labels claros e controles familiares;
 - estado histórico claramente bloqueado;
 - consistência entre a interface e a estrutura do PDF.
+
+## Tema e contraste
+
+- O CSS da aplicação utiliza as variáveis nativas de tema do Streamlit para fundo, superfície secundária, texto e cor primária.
+- Não há combinação fixa de fundo claro com texto herdado do Dark Mode.
+- Campos preservam texto, placeholder e cursor com contraste coerente ao tema ativo.
+- Foco por teclado recebe destaque visível com `var(--primary-color)`.
+
+## Finalização diária
+
+- A ação de finalização permanece indisponível enquanto uma das duas frases obrigatórias estiver vazia.
+- O download só existe para um estado que já foi finalizado e cujo digest ainda corresponde ao estado atual da interface.
+- Qualquer edição posterior invalida o PDF anterior, evitando exportação divergente.
+- Entradas históricas reimportadas são renderizadas como conteúdo de somente leitura; checkups, cabeçalho, confirmação e observações seguem editáveis.
