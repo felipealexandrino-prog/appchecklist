@@ -6,6 +6,7 @@ from .ui import (
     render_header_fields,
     render_history,
     render_observations,
+    render_page_intro,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "render_header_fields",
     "render_history",
     "render_observations",
+    "render_page_intro",
 ]

@@ -13,6 +13,7 @@ from components import (
     render_header_fields,
     render_history,
     render_observations,
+    render_page_intro,
 )
 from config.checklist_schema import APP_NAME
 from models import new_state
@@ -51,6 +52,7 @@ def reset_widgets() -> None:
 
 
 def invalidate_export_if_changed() -> None:
+    """A generated PDF is downloadable only while it matches current edits."""
     if st.session_state.last_pdf_bytes is None:
         return
     current = state_digest(st.session_state.checklist_state)
@@ -87,7 +89,7 @@ with st.sidebar:
                     reset_widgets()
                     for warning in warnings:
                         st.warning(warning)
-                    st.success("Checklist importado com sucesso.")
+                    st.success("Checklist importado. O histórico anterior permanece bloqueado.")
                     st.rerun()
                 except ChecklistPdfError as exc:
                     st.error(str(exc))
@@ -119,6 +121,7 @@ hero()
 page1, page2 = st.tabs(["Página 1 · Checklist", "Página 2 · Observações e histórico"])
 
 with page1:
+    render_page_intro("Página 1 — Cabeçalho operacional, 9 etapas da implantação e rodapé de confirmação.")
     render_header_fields(state)
     st.divider()
     render_checklist_grid(state)
@@ -126,63 +129,92 @@ with page1:
     render_confirmation(state)
 
 with page2:
+    render_page_intro("Página 2 — Observações editáveis por etapa e histórico diário imutável.")
     render_observations(state)
     st.divider()
     render_history(state)
 
-invalidate_export_if_changed()
+    # Any edit made after a PDF was generated invalidates that download. The
+    # user must finalize again so the exported document always matches the UI.
+    invalidate_export_if_changed()
 
-st.divider()
-st.subheader("Finalizar edição diária")
-st.caption(
-    "As duas frases abaixo são obrigatórias. Ao finalizar, elas entram no histórico e passam a ser somente leitura nas próximas importações."
-)
+    st.divider()
+    st.subheader("Finalizar edição diária")
+    st.markdown(
+        """
+        <div class="obj-finalization-note">
+            Para gerar o PDF atualizado, informe obrigatoriamente as duas frases do dia.
+            Elas serão gravadas em tamanho reduzido na seção <strong>Atualizações Diárias / Histórico</strong>
+            e ficarão bloqueadas nas próximas importações.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-fr = st.session_state.finalization_revision
-phrase_1 = st.text_input(
-    "Frase 1 — O que foi concluído/atualizado hoje?",
-    key=f"final:{fr}:phrase_1",
-    placeholder="Ex.: Cadastro de produtos revisado e saldos iniciais conferidos.",
-)
-phrase_2 = st.text_input(
-    "Frase 2 — O que fica pendente ou qual é o próximo passo?",
-    key=f"final:{fr}:phrase_2",
-    placeholder="Ex.: Amanhã será realizado o teste completo de NFC-e e treinamento do caixa.",
-)
-finalized_by = st.text_input(
-    "Responsável pela atualização (opcional)",
-    key=f"final:{fr}:by",
-)
+    fr = st.session_state.finalization_revision
+    phrase_1 = st.text_area(
+        "Frase 1 — O que foi concluído/atualizado hoje? *",
+        key=f"final:{fr}:phrase_1",
+        placeholder="Ex.: Cadastro de produtos revisado e saldos iniciais conferidos.",
+        height=86,
+    )
+    phrase_2 = st.text_area(
+        "Frase 2 — O que fica pendente ou qual é o próximo passo? *",
+        key=f"final:{fr}:phrase_2",
+        placeholder="Ex.: Amanhã será realizado o teste completo de NFC-e e treinamento do caixa.",
+        height=86,
+    )
+    finalized_by = st.text_input(
+        "Responsável pela atualização (opcional)",
+        key=f"final:{fr}:by",
+        placeholder="Nome do responsável",
+    )
 
-left, right = st.columns([1, 1])
-with left:
-    if st.button("Finalizar o dia e gerar PDF", type="primary", use_container_width=True):
-        errors = validate_daily_phrases(phrase_1, phrase_2)
-        if errors:
-            for error in errors:
-                st.error(error)
-        else:
-            finalized_state = append_history_entry(state, phrase_1, phrase_2, finalized_by)
-            pdf_bytes = generate_pdf(finalized_state)
-            st.session_state.checklist_state = finalized_state
-            st.session_state.last_pdf_bytes = pdf_bytes
-            st.session_state.last_pdf_digest = state_digest(finalized_state)
-            st.session_state.finalization_revision += 1
-            st.success("Dia finalizado. O novo PDF foi gerado e o histórico foi bloqueado para edição.")
-            st.rerun()
+    phrase_errors = validate_daily_phrases(phrase_1, phrase_2)
+    can_finalize = not phrase_errors
 
-with right:
-    if st.session_state.last_pdf_bytes:
-        client = st.session_state.checklist_state.get("header", {}).get("cliente", "").strip()
-        safe_client = "".join(ch for ch in client if ch.isalnum() or ch in "-_ ").strip().replace(" ", "_")
-        date_part = datetime.now().strftime("%Y-%m-%d")
-        filename = f"checklist_implantacao_{safe_client or 'cliente'}_{date_part}.pdf"
-        st.download_button(
-            "Baixar PDF atualizado",
-            data=st.session_state.last_pdf_bytes,
-            file_name=filename,
-            mime="application/pdf",
+    action_col, download_col = st.columns([1, 1])
+    with action_col:
+        finalize_clicked = st.button(
+            "Finalizar o dia e gerar PDF",
+            type="primary",
             use_container_width=True,
+            disabled=not can_finalize,
+            help=None if can_finalize else "Preencha as duas frases obrigatórias para liberar a finalização.",
         )
-    else:
-        st.info("O download será liberado após a finalização diária com as 2 frases obrigatórias.")
+        if not can_finalize:
+            st.caption("Preencha as duas frases obrigatórias para liberar a geração do PDF.")
+
+        if finalize_clicked:
+            # Defensive validation remains here even though the button is disabled
+            # while invalid, protecting the business rule if the UI changes later.
+            errors = validate_daily_phrases(phrase_1, phrase_2)
+            if errors:
+                for error in errors:
+                    st.error(error)
+            else:
+                finalized_state = append_history_entry(state, phrase_1, phrase_2, finalized_by)
+                pdf_bytes = generate_pdf(finalized_state)
+                st.session_state.checklist_state = finalized_state
+                st.session_state.last_pdf_bytes = pdf_bytes
+                st.session_state.last_pdf_digest = state_digest(finalized_state)
+                st.session_state.finalization_revision += 1
+                st.success("Dia finalizado. As duas frases foram registradas no histórico e o PDF está pronto.")
+                st.rerun()
+
+    with download_col:
+        if st.session_state.last_pdf_bytes:
+            client = st.session_state.checklist_state.get("header", {}).get("cliente", "").strip()
+            safe_client = "".join(ch for ch in client if ch.isalnum() or ch in "-_ ").strip().replace(" ", "_")
+            date_part = datetime.now().strftime("%Y-%m-%d")
+            filename = f"checklist_implantacao_{safe_client or 'cliente'}_{date_part}.pdf"
+            st.download_button(
+                "Baixar PDF atualizado",
+                data=st.session_state.last_pdf_bytes,
+                file_name=filename,
+                mime="application/pdf",
+                use_container_width=True,
+            )
+            st.caption("O download corresponde exatamente ao estado finalizado acima.")
+        else:
+            st.info("O download será liberado somente após finalizar o dia com as 2 frases obrigatórias.")

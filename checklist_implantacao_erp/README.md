@@ -54,6 +54,20 @@ Para gerar um novo PDF é obrigatório preencher exatamente os dois campos de at
 
 O PDF mantém duas páginas principais. Se o histórico crescer além da área legível da página 2, páginas de continuação são adicionadas automaticamente para não perder informação nem reduzir a fonte a um tamanho impraticável.
 
+
+## 3.1 Interface Light / Dark / System
+
+O app não força mais fundo ou cor de texto fixos. Os componentes customizados usam as variáveis de tema do próprio Streamlit:
+
+- `var(--background-color)`
+- `var(--secondary-background-color)`
+- `var(--text-color)`
+- `var(--primary-color)`
+
+Assim, a troca entre **System**, **Light** e **Dark** mantém títulos, rótulos, checkboxes, campos de texto, observações e histórico legíveis. O arquivo `.streamlit/config.toml` define somente a cor institucional primária e a fonte; a paleta de fundo/texto fica sob controle do tema ativo do Streamlit.
+
+A edição não usa `st.form`: checkboxes respondem com um clique e campos de texto/observações são editáveis diretamente ao receber foco.
+
 ## 4. Ajustar o checklist oficial
 
 O checklist original não está acoplado ao código. Para trocar os títulos e itens pelos textos exatos do documento oficial, altere somente:
