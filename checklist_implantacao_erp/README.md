@@ -25,6 +25,7 @@ checklist_implantacao_erp/
 │   └── checklist_state.py
 ├── modules/
 │   ├── __init__.py
+│   ├── checklist_items.py
 │   ├── pdf_generator.py
 │   ├── pdf_parser.py
 │   ├── state_manager.py
@@ -76,10 +77,13 @@ Inputs, textareas, controles de status, cards, tabs, títulos e histórico acomp
 
 ### Página 2
 
-1. 9 caixas de observações, uma para cada etapa;
-2. seção **Atualizações Diárias / Histórico**.
+1. 9 cards de observações, um para cada etapa;
+2. observações dos itens exibidas automaticamente no formato `E##-## - Tópico` + observação/evidência;
+3. campo de registro manual adicional em cada etapa;
+4. seção **Pendências da Implantação**, logo abaixo das observações na interface e em página própria imediatamente após as observações no PDF quando houver itens ativos;
+5. seção **Atualizações Diárias / Histórico**.
 
-O PDF é gerado em **A4 Landscape**. As duas páginas acima são sempre as páginas principais. Se um usuário inserir observações ou acumular histórico em quantidade fisicamente maior que a área disponível, o sistema adiciona páginas de continuação em vez de descartar ou cortar informação.
+O PDF é gerado em **A4 Landscape**. As duas páginas do checklist continuam sendo as páginas principais. Pendências e continuações são adicionadas somente quando necessárias, sem descartar, resumir ou cortar informação.
 
 ## 5. Regra obrigatória de finalização diária
 
@@ -164,6 +168,16 @@ Não é necessário banco, volume persistente ou serviço externo.
 ## 10. Observação de segurança e imutabilidade
 
 O histórico é imutável **pela aplicação**: registros anteriores não recebem widgets de edição e cada registro possui checksum SHA-256 para detecção de alteração acidental. Como o projeto deliberadamente não possui banco nem segredo persistente no servidor, não é possível garantir imutabilidade criptográfica contra alguém que deliberadamente edite o arquivo PDF/JSON fora do sistema.
+
+## Versão 7 - observações vinculadas e pendências estritas
+
+A Página 2 passou a consolidar automaticamente todas as **Observações / Evidências** cadastradas pelo botão 📝 do checklist dentro do card da etapa correspondente. Cada registro usa um ID estável no padrão `E##-##`, seguido do tópico em negrito/azul e da observação logo abaixo. O registro manual geral por etapa permanece disponível.
+
+A seção **Pendências da Implantação** foi movida para baixo dos cards de observações na interface. No PDF ela é gerada em página corporativa própria imediatamente após as páginas de observações/continuação. A tabela usa `ID, ETAPA, TÓPICO, RESPONSÁVEL, STATUS, OBSERVAÇÃO / EVIDÊNCIA`, contador `X pendência(s) encontrada(s)` e o critério visual solicitado.
+
+O filtro agora é estrito: entra automaticamente quem estiver em **Aguardando cliente**; uma observação só vira pendência adicional quando estiver explicitamente marcada como ativa e o item ainda não estiver em **Ok** ou **Dispensado**. Observações de itens já resolvidos continuam aparecendo nos cards de observações, mas não contaminam a tabela de pendências.
+
+Os IDs são derivados da posição oficial do item em cada etapa, por exemplo `E02-05 - Permissões testadas em cada perfil criado`, garantindo consistência entre tela e PDF.
 
 ## Versão 5 - correção de tema e conclusão visual por etapa
 

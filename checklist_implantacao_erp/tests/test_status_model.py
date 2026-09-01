@@ -21,4 +21,4 @@ def test_pending_collection_uses_waiting_or_active_note():
     }
     rows = _collect_pending(state)
     assert len(rows) == 2
-    assert {r["STATUS"] for r in rows} == {"A.C", "Obs. ativa"}
+    assert {r["STATUS"] for r in rows} == {"Aguardando cliente", "Em aberto"}

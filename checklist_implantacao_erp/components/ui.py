@@ -17,6 +17,7 @@ from config.checklist_schema import (
     STAGES,
 )
 from models.checklist_state import CHECK_STATUSES, SERVICE_DECISION_IDS, stage_progress, touch
+from modules.checklist_items import iter_stage_items, stage_name
 
 STATUS_META = {
     "vazio": {"label": "—", "short": "", "class": "empty"},
@@ -331,9 +332,28 @@ def render_confirmation(state: dict[str, Any]) -> None:
             _update_if_changed(conf, schema["id"], value, state)
 
 
+def _stage_item_observations(stage_schema: dict[str, Any], stage_state: dict[str, Any], stage_index: int) -> list[dict[str, str]]:
+    meta = stage_state.get("item_meta", {})
+    result: list[dict[str, str]] = []
+    for item in iter_stage_items(stage_schema, stage_index):
+        item_meta = meta.get(item["check_id"], {}) if isinstance(meta.get(item["check_id"], {}), dict) else {}
+        note = str(item_meta.get("note", "")).strip()
+        if not note:
+            continue
+        result.append({
+            "ID": item["display_id"],
+            "TÓPICO": item["label"],
+            "OBSERVAÇÃO": note,
+        })
+    return result
+
+
 def render_observations(state: dict[str, Any]) -> None:
     st.subheader("OBSERVAÇÕES POR ETAPA")
-    render_page_intro("São 9 áreas independentes para registros manuais e anotações longas do analista.")
+    render_page_intro(
+        "As observações vinculadas aos itens aparecem automaticamente no módulo correto. "
+        "O campo inferior de cada card continua disponível para registro manual adicional do analista."
+    )
     stage_states = state.get("stages", [])
     for row_start in range(0, 9, 3):
         cols = st.columns(3, gap="medium")
@@ -342,19 +362,37 @@ def render_observations(state: dict[str, Any]) -> None:
             if idx >= len(STAGES) or idx >= len(stage_states):
                 continue
             stage_state = stage_states[idx]
+            item_notes = _stage_item_observations(STAGES[idx], stage_state, idx)
             with cols[offset]:
                 with st.container(border=True):
                     st.markdown(f'<div class="obj-stage-title compact">{escape(STAGES[idx]["title"])}</div>', unsafe_allow_html=True)
+                    if item_notes:
+                        for item_note in item_notes:
+                            safe_note = escape(item_note["OBSERVAÇÃO"]).replace("\n", "<br>")
+                            st.markdown(
+                                f'<div class="obj-observation-entry">'
+                                f'<div class="obj-observation-topic"><strong>{escape(item_note["ID"])} - {escape(item_note["TÓPICO"])}</strong></div>'
+                                f'<div class="obj-observation-text">{safe_note}</div>'
+                                f'</div>',
+                                unsafe_allow_html=True,
+                            )
+                    else:
+                        st.markdown('<div class="obj-observation-empty">Nenhuma observação vinculada a item nesta etapa.</div>', unsafe_allow_html=True)
+
                     obs = st.text_area(
-                        f"Observações da {STAGES[idx]['title']}", value=str(stage_state.get("observations", "")),
-                        height=170, label_visibility="collapsed", placeholder="Digite as observações desta etapa...",
-                        key=_key(f"stage.{idx}.observations")
+                        "Registro manual adicional",
+                        value=str(stage_state.get("observations", "")),
+                        height=110,
+                        placeholder="Anotação geral/longa desta etapa...",
+                        key=_key(f"stage.{idx}.observations"),
                     )
                     if obs != stage_state.get("observations", ""):
-                        stage_state["observations"] = obs; touch(state)
+                        stage_state["observations"] = obs
+                        touch(state)
 
 
 def collect_pending_items(state: dict[str, Any]) -> list[dict[str, str]]:
+    """Lista apenas pendências reais: A.C ou item explicitamente aberto e ainda não resolvido."""
     result: list[dict[str, str]] = []
     stage_states = state.get("stages", [])
     for idx, stage_schema in enumerate(STAGES):
@@ -363,45 +401,57 @@ def collect_pending_items(state: dict[str, Any]) -> list[dict[str, str]]:
         stage_state = stage_states[idx]
         checks = stage_state.get("checks", {})
         meta = stage_state.get("item_meta", {})
-        label_map: dict[str, str] = {}
-        rows = list(stage_schema.get("prelude", []))
-        for section in stage_schema.get("sections", []):
-            rows.extend(section.get("rows", []))
-        for row in rows:
-            if row.get("type") in {"check", "check_field"}:
-                label_map[row["id"]] = row["label"]
-            elif row.get("type") == "inline_checks":
-                for item in row.get("items", []):
-                    label_map[item["id"]] = item["label"]
-        for check_id, label in label_map.items():
+        for item in iter_stage_items(stage_schema, idx):
+            check_id = item["check_id"]
             status = str(checks.get(check_id, "vazio"))
             item_meta = meta.get(check_id, {}) if isinstance(meta.get(check_id, {}), dict) else {}
             note = str(item_meta.get("note", "")).strip()
             pending_active = bool(item_meta.get("pending_active", False))
-            if status == "aguardando_cliente" or (note and pending_active):
-                result.append({
-                    "ID": f"{idx+1:02d}.{len(result)+1:02d}",
-                    "ETAPA": stage_schema["title"],
-                    "TÓPICO": label,
-                    "RESPONSÁVEL": str(item_meta.get("responsible", "")).strip(),
-                    "STATUS": "A.C" if status == "aguardando_cliente" else "Obs. ativa",
-                    "OBSERVAÇÃO / EVIDÊNCIA": note,
-                })
+            resolved = status in {"ok", "dispensado"}
+            is_waiting = status == "aguardando_cliente"
+            is_open_note = pending_active and bool(note) and not resolved
+            if not (is_waiting or is_open_note):
+                continue
+            result.append({
+                "ID": item["display_id"],
+                "ETAPA": stage_name(stage_schema),
+                "TÓPICO": item["label"],
+                "RESPONSÁVEL": str(item_meta.get("responsible", "")).strip() or "-",
+                "STATUS": "Aguardando cliente" if is_waiting else "Em aberto",
+                "OBSERVAÇÃO / EVIDÊNCIA": note or "-",
+            })
     return result
 
 
 def render_pending_section(state: dict[str, Any]) -> None:
     pending = collect_pending_items(state)
     st.subheader("PENDÊNCIAS DA IMPLANTAÇÃO")
-    c1, c2 = st.columns([1, 4])
-    with c1:
-        st.metric("Pendências ativas", len(pending))
-    with c2:
-        st.caption("Entram automaticamente itens em Aguardando cliente e observações marcadas como pendência ativa.")
+    st.markdown(
+        f'<div class="obj-pending-summary">'
+        f'<strong>{len(pending)} pendência(s) encontrada(s)</strong>'
+        f'<span>Critério: bloqueado, em andamento, aguardando cliente ou item com observação/evidência ainda não concluído.</span>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
     if not pending:
         st.success("Nenhuma pendência ativa no momento.")
         return
-    st.dataframe(pending, use_container_width=True, hide_index=True, column_order=["ID", "ETAPA", "TÓPICO", "RESPONSÁVEL", "STATUS", "OBSERVAÇÃO / EVIDÊNCIA"])
+
+    headers = ["ID", "ETAPA", "TÓPICO", "RESPONSÁVEL", "STATUS", "OBSERVAÇÃO / EVIDÊNCIA"]
+    html = ['<div class="obj-pending-table-wrap"><table class="obj-pending-table"><thead><tr>']
+    html.extend(f'<th>{escape(h)}</th>' for h in headers)
+    html.append('</tr></thead><tbody>')
+    for row in pending:
+        status_class = "waiting" if row["STATUS"] == "Aguardando cliente" else "open"
+        html.append('<tr>')
+        for h in headers:
+            value = escape(str(row[h]))
+            if h == "STATUS":
+                value = f'<span class="obj-pending-status {status_class}">{value}</span>'
+            html.append(f'<td>{value}</td>')
+        html.append('</tr>')
+    html.append('</tbody></table></div>')
+    st.markdown(''.join(html), unsafe_allow_html=True)
 
 
 def render_history(state: dict[str, Any]) -> None:

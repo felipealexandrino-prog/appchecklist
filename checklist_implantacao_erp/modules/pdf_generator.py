@@ -13,6 +13,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
+from modules.checklist_items import iter_stage_items, stage_name
+
 from config.checklist_schema import (
     APP_NAME,
     BRAND,
@@ -517,32 +519,97 @@ def _draw_page_one(c: canvas.Canvas, state: dict[str, Any]) -> None:
         _draw_stage_card(c, stage_schema, stage_state, x, y, card_w, card_h)
 
 
-def _draw_observation_card(c: canvas.Canvas, stage_schema: dict[str, Any], stage_state: dict[str, Any], x: float, y: float, w: float, h: float) -> bool:
+def _observation_entries(stage_schema: dict[str, Any], stage_state: dict[str, Any], stage_index: int) -> list[dict[str, str]]:
+    entries: list[dict[str, str]] = []
+    meta = stage_state.get("item_meta", {})
+    for item in iter_stage_items(stage_schema, stage_index):
+        item_meta = meta.get(item["check_id"], {}) if isinstance(meta.get(item["check_id"], {}), dict) else {}
+        note = str(item_meta.get("note", "")).strip()
+        if note:
+            entries.append({
+                "kind": "item",
+                "heading": f'{item["display_id"]} - {item["label"]}',
+                "text": note,
+            })
+    general = str(stage_state.get("observations", "")).strip()
+    if general:
+        entries.append({
+            "kind": "general",
+            "heading": "OBSERVAÇÃO GERAL DA ETAPA",
+            "text": general,
+        })
+    return entries
+
+
+def _draw_observation_card(
+    c: canvas.Canvas,
+    stage_schema: dict[str, Any],
+    stage_state: dict[str, Any],
+    stage_index: int,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+) -> list[dict[str, str]]:
+    """Desenha observações vinculadas ao ID/tópico e devolve entradas que não couberam."""
     _set_fill(c, BRAND["white"])
     _set_stroke(c, BRAND["border"])
     c.roundRect(x, y, w, h, 4.5, fill=1, stroke=1)
+    _set_fill(c, BRAND["orange"])
+    c.rect(x, y, 2.3, h, fill=1, stroke=0)
     _set_fill(c, BRAND["navy"])
-    c.setFont(FONT_BOLD, _fit_font_size(stage_schema["title"], FONT_BOLD, 5.4, 4.2, w - 12))
-    c.drawString(x + 6, y + h - 10, stage_schema["title"])
-    c.line(x + 6, y + h - 14, x + w - 6, y + h - 14)
+    c.setFont(FONT_BOLD, _fit_font_size(stage_schema["title"], FONT_BOLD, 5.4, 4.2, w - 17))
+    c.drawString(x + 7, y + h - 10, stage_schema["title"])
+    _set_stroke(c, BRAND["border"])
+    c.line(x + 7, y + h - 14, x + w - 6, y + h - 14)
 
-    text = str(stage_state.get("observations", ""))
-    body_top = y + h - 22
+    entries = _observation_entries(stage_schema, stage_state, stage_index)
+    body_top = y + h - 21
     body_bottom = y + 6
-    size = 5.1
-    lines = _wrap_width(text, FONT, size, w - 12)
-    leading = size * 1.18
-    max_lines = max(1, int((body_top - body_bottom) / leading))
-    overflow = len(lines) > max_lines
-    _set_fill(c, BRAND["text"])
-    c.setFont(FONT, size)
-    for idx, line in enumerate(lines[:max_lines]):
-        c.drawString(x + 6, body_top - idx * leading, line)
-    if overflow:
+    cursor = body_top
+    remaining: list[dict[str, str]] = []
+    heading_size = 4.25
+    body_size = 4.15
+    heading_lead = 5.0
+    body_lead = 4.85
+    content_w = w - 14
+
+    if not entries:
+        _set_stroke(c, BRAND["border"])
+        line_gap = max(10, (body_top - body_bottom) / 5)
+        for i in range(5):
+            ly = body_top - 6 - i * line_gap
+            if ly > body_bottom:
+                c.line(x + 7, ly, x + w - 7, ly)
+        return []
+
+    for pos, entry in enumerate(entries):
+        heading_lines = _wrap_width(entry["heading"], FONT_BOLD, heading_size, content_w)
+        text_lines = _wrap_width(entry["text"], FONT, body_size, content_w)
+        needed = len(heading_lines) * heading_lead + len(text_lines) * body_lead + 4.0
+        if cursor - needed < body_bottom:
+            remaining = entries[pos:]
+            break
+
+        _set_fill(c, BRAND["navy"] if entry["kind"] == "item" else BRAND["orange"])
+        c.setFont(FONT_BOLD, heading_size)
+        for line in heading_lines:
+            c.drawString(x + 7, cursor, line)
+            cursor -= heading_lead
+        _set_fill(c, BRAND["text"])
+        c.setFont(FONT, body_size)
+        for line in text_lines:
+            c.drawString(x + 7, cursor, line)
+            cursor -= body_lead
+        _set_stroke(c, BRAND["border"])
+        c.line(x + 7, cursor + 1.6, x + w - 7, cursor + 1.6)
+        cursor -= 4.0
+
+    if remaining:
         _set_fill(c, BRAND["orange"])
-        c.setFont(FONT_ITALIC, 4.1)
-        c.drawRightString(x + w - 6, y + 3.2, "continua em página adicional")
-    return overflow
+        c.setFont(FONT_ITALIC, 3.9)
+        c.drawRightString(x + w - 7, y + 3.0, "continua em página adicional")
+    return remaining
 
 
 def _history_entry_lines(entry: dict[str, Any], size: float, width: float) -> list[tuple[str, str]]:
@@ -592,7 +659,7 @@ def _draw_history_block(c: canvas.Canvas, history: list[dict[str, Any]], x: floa
     return idx
 
 
-def _draw_page_two(c: canvas.Canvas, state: dict[str, Any]) -> tuple[list[int], int]:
+def _draw_page_two(c: canvas.Canvas, state: dict[str, Any]) -> tuple[list[tuple[str, list[dict[str, str]]]], int]:
     header_bottom = _draw_brand_header(c, "Página 2 - Observações")
     _set_fill(c, BRAND["navy"])
     c.setFont(FONT_BOLD, 6.0)
@@ -607,7 +674,7 @@ def _draw_page_two(c: canvas.Canvas, state: dict[str, Any]) -> tuple[list[int], 
     card_w = (PAGE_W - 2 * MARGIN - 2 * gap_x) / 3
     card_h = (top - obs_bottom - 2 * gap_y) / 3
 
-    overflow_stages: list[int] = []
+    overflow: list[tuple[str, list[dict[str, str]]]] = []
     stage_states = state.get("stages", [])
     for idx, stage_schema in enumerate(STAGES):
         row = idx // 3
@@ -615,8 +682,9 @@ def _draw_page_two(c: canvas.Canvas, state: dict[str, Any]) -> tuple[list[int], 
         x = MARGIN + col * (card_w + gap_x)
         y = top - (row + 1) * card_h - row * gap_y
         stage_state = stage_states[idx] if idx < len(stage_states) else {}
-        if _draw_observation_card(c, stage_schema, stage_state, x, y, card_w, card_h):
-            overflow_stages.append(idx)
+        remaining = _draw_observation_card(c, stage_schema, stage_state, idx, x, y, card_w, card_h)
+        if remaining:
+            overflow.append((stage_schema["title"], remaining))
 
     next_history = _draw_history_block(
         c,
@@ -627,22 +695,8 @@ def _draw_page_two(c: canvas.Canvas, state: dict[str, Any]) -> tuple[list[int], 
         history_h,
         0,
     )
-    return overflow_stages, next_history
+    return overflow, next_history
 
-
-
-def _stage_check_labels(stage_schema: dict[str, Any]) -> dict[str, str]:
-    labels: dict[str, str] = {}
-    rows = list(stage_schema.get("prelude", []))
-    for section in stage_schema.get("sections", []):
-        rows.extend(section.get("rows", []))
-    for row in rows:
-        if row.get("type") in {"check", "check_field"}:
-            labels[row["id"]] = row["label"]
-        elif row.get("type") == "inline_checks":
-            for item in row.get("items", []):
-                labels[item["id"]] = item["label"]
-    return labels
 
 
 def _collect_pending(state: dict[str, Any]) -> list[dict[str, str]]:
@@ -652,41 +706,104 @@ def _collect_pending(state: dict[str, Any]) -> list[dict[str, str]]:
         if idx >= len(stage_states):
             continue
         stage_state = stage_states[idx]
-        labels = _stage_check_labels(stage_schema)
         checks = stage_state.get("checks", {})
         meta = stage_state.get("item_meta", {})
-        stage_counter = 0
-        for check_id, label in labels.items():
+        for item in iter_stage_items(stage_schema, idx):
+            check_id = item["check_id"]
             status = str(checks.get(check_id, "vazio"))
             im = meta.get(check_id, {}) if isinstance(meta.get(check_id, {}), dict) else {}
             note = str(im.get("note", "")).strip()
-            if status == "aguardando_cliente" or (note and bool(im.get("pending_active", False))):
-                stage_counter += 1
-                rows.append({
-                    "ID": f"{idx+1:02d}.{stage_counter:02d}",
-                    "ETAPA": stage_schema["title"],
-                    "TÓPICO": label,
-                    "RESPONSÁVEL": str(im.get("responsible", "")).strip(),
-                    "STATUS": "A.C" if status == "aguardando_cliente" else "Obs. ativa",
-                    "OBSERVAÇÃO / EVIDÊNCIA": note,
-                })
+            pending_active = bool(im.get("pending_active", False))
+            resolved = status in {"ok", "dispensado"}
+            is_waiting = status == "aguardando_cliente"
+            is_open_note = pending_active and bool(note) and not resolved
+            if not (is_waiting or is_open_note):
+                continue
+            rows.append({
+                "ID": item["display_id"],
+                "ETAPA": stage_name(stage_schema),
+                "TÓPICO": item["label"],
+                "RESPONSÁVEL": str(im.get("responsible", "")).strip() or "-",
+                "STATUS": "Aguardando cliente" if is_waiting else "Em aberto",
+                "OBSERVAÇÃO / EVIDÊNCIA": note or "-",
+            })
     return rows
 
 
-def _collect_item_notes(state: dict[str, Any]) -> list[tuple[str, str, str, str]]:
-    notes: list[tuple[str, str, str, str]] = []
-    stage_states = state.get("stages", [])
-    for idx, stage_schema in enumerate(STAGES):
-        if idx >= len(stage_states):
-            continue
-        labels = _stage_check_labels(stage_schema)
-        meta = stage_states[idx].get("item_meta", {})
-        for check_id, label in labels.items():
-            im = meta.get(check_id, {}) if isinstance(meta.get(check_id, {}), dict) else {}
-            note = str(im.get("note", "")).strip()
-            if note:
-                notes.append((stage_schema["title"], label, str(im.get("responsible", "")).strip(), note))
-    return notes
+def _draw_observation_continuation_pages(
+    c: canvas.Canvas, overflow: list[tuple[str, list[dict[str, str]]]]
+) -> None:
+    """Preserva integralmente observações que não couberam nos 9 cards da Página 2."""
+    for stage_title, initial_entries in overflow:
+        entries = [dict(e) for e in initial_entries]
+        page_no = 1
+        while entries:
+            c.showPage()
+            header_bottom = _draw_brand_header(c, f"Observações - continuação {page_no}")
+            _set_fill(c, BRAND["navy"])
+            c.setFont(FONT_BOLD, 7.0)
+            c.drawString(MARGIN, header_bottom - 13, "OBSERVAÇÕES POR ETAPA - CONTINUAÇÃO")
+
+            x = MARGIN
+            y = MARGIN
+            w = PAGE_W - 2 * MARGIN
+            h = header_bottom - 28 - MARGIN
+            _set_fill(c, BRAND["white"])
+            _set_stroke(c, BRAND["border"])
+            c.roundRect(x, y, w, h, 5, fill=1, stroke=1)
+            _set_fill(c, BRAND["orange"])
+            c.rect(x, y, 2.5, h, fill=1, stroke=0)
+            _set_fill(c, BRAND["navy"])
+            c.setFont(FONT_BOLD, 6.5)
+            c.drawString(x + 9, y + h - 13, stage_title)
+            _set_stroke(c, BRAND["border"])
+            c.line(x + 9, y + h - 18, x + w - 9, y + h - 18)
+
+            cursor = y + h - 29
+            bottom = y + 8
+            content_w = w - 18
+            heading_size = 5.4
+            body_size = 5.2
+            heading_lead = 6.5
+            body_lead = 6.2
+            next_entries: list[dict[str, str]] = []
+
+            for pos, entry in enumerate(entries):
+                heading_lines = _wrap_width(entry["heading"], FONT_BOLD, heading_size, content_w)
+                text_lines = _wrap_width(entry["text"], FONT, body_size, content_w)
+                min_needed = len(heading_lines) * heading_lead + body_lead + 6
+                if cursor - min_needed < bottom:
+                    next_entries = entries[pos:]
+                    break
+
+                _set_fill(c, BRAND["navy"] if entry["kind"] == "item" else BRAND["orange"])
+                c.setFont(FONT_BOLD, heading_size)
+                for line in heading_lines:
+                    c.drawString(x + 9, cursor, line)
+                    cursor -= heading_lead
+
+                max_text_lines = max(1, int((cursor - bottom - 6) / body_lead))
+                visible = text_lines[:max_text_lines]
+                remainder = text_lines[max_text_lines:]
+                _set_fill(c, BRAND["text"])
+                c.setFont(FONT, body_size)
+                for line in visible:
+                    c.drawString(x + 9, cursor, line)
+                    cursor -= body_lead
+                _set_stroke(c, BRAND["border"])
+                c.line(x + 9, cursor + 2, x + w - 9, cursor + 2)
+                cursor -= 6
+
+                if remainder:
+                    next_entries = [{
+                        "kind": entry["kind"],
+                        "heading": entry["heading"] + " (continuação)",
+                        "text": " ".join(remainder),
+                    }] + entries[pos + 1:]
+                    break
+
+            entries = next_entries
+            page_no += 1
 
 
 def _draw_table_page(c: canvas.Canvas, title: str, columns: list[tuple[str, float]], rows: list[list[str]], page_label: str) -> int:
@@ -741,18 +858,113 @@ def _draw_table_page(c: canvas.Canvas, title: str, columns: list[tuple[str, floa
     return consumed
 
 
+def _draw_pending_table_page(
+    c: canvas.Canvas,
+    pending: list[dict[str, str]],
+    total_count: int,
+    page_no: int,
+) -> int:
+    header_bottom = _draw_brand_header(c, f"Pendências {page_no}")
+    x = MARGIN
+    table_w = PAGE_W - 2 * MARGIN
+
+    section_h = 23
+    section_y = header_bottom - 7 - section_h
+    _set_fill(c, BRAND["navy"])
+    c.roundRect(x, section_y, table_w, section_h, 5, fill=1, stroke=0)
+    _set_fill(c, BRAND["white"])
+    c.setFont(FONT_BOLD, 8.0)
+    c.drawString(x + 10, section_y + 8.1, "PENDÊNCIAS DA IMPLANTAÇÃO")
+    _set_fill(c, BRAND["orange"])
+    c.setFont(FONT_BOLD, 5.1)
+    c.drawRightString(x + table_w - 10, section_y + 8.4, "ITENS EM ABERTO GERADOS AUTOMATICAMENTE PELO CHECKLIST")
+
+    summary_h = 18
+    summary_y = section_y - 6 - summary_h
+    _set_fill(c, BRAND["white"])
+    _set_stroke(c, BRAND["border"])
+    c.roundRect(x, summary_y, table_w, summary_h, 4, fill=1, stroke=1)
+    _set_fill(c, BRAND["orange"])
+    c.rect(x, summary_y, 2.2, summary_h, fill=1, stroke=0)
+    _set_fill(c, BRAND["text"])
+    c.setFont(FONT_BOLD, 5.4)
+    c.drawString(x + 8, summary_y + 6.5, f"{total_count} pendência(s) encontrada(s)")
+    criterion = "Critério: bloqueado, em andamento, aguardando cliente ou item com observação/evidência ainda não concluído."
+    c.setFont(FONT, 4.6)
+    c.drawRightString(x + table_w - 8, summary_y + 6.5, criterion)
+
+    columns = [
+        ("ID", .065), ("ETAPA", .155), ("TÓPICO", .285),
+        ("RESPONSÁVEL", .13), ("STATUS", .12), ("OBSERVAÇÃO / EVIDÊNCIA", .245),
+    ]
+    table_top = summary_y - 6
+    header_h = 15
+    _set_fill(c, BRAND["navy"])
+    c.rect(x, table_top - header_h, table_w, header_h, fill=1, stroke=0)
+    cx = x
+    for label, frac in columns:
+        cw = table_w * frac
+        _set_fill(c, BRAND["white"])
+        c.setFont(FONT_BOLD, 4.6)
+        _draw_fitted(c, label, cx + 3, table_top - 10, cw - 6, font=FONT_BOLD, size=4.6, min_size=3.2)
+        cx += cw
+
+    cursor = table_top - header_h
+    consumed = 0
+    keys = ("ID", "ETAPA", "TÓPICO", "RESPONSÁVEL", "STATUS", "OBSERVAÇÃO / EVIDÊNCIA")
+    for ridx, item in enumerate(pending):
+        row = [item[k] for k in keys]
+        wrapped: list[list[str]] = []
+        max_lines = 1
+        for value, (_, frac) in zip(row, columns):
+            lines = _wrap_width(value, FONT, 4.45, table_w * frac - 6)
+            wrapped.append(lines)
+            max_lines = max(max_lines, len(lines))
+        rh = max(14, 5 + max_lines * 5.25)
+        if cursor - rh < MARGIN:
+            break
+        _set_fill(c, BRAND["surface"] if ridx % 2 == 0 else BRAND["white"])
+        _set_stroke(c, BRAND["border"])
+        c.rect(x, cursor - rh, table_w, rh, fill=1, stroke=1)
+        cx = x
+        for cidx, (value, (_, frac)) in enumerate(zip(row, columns)):
+            cw = table_w * frac
+            if cidx:
+                c.line(cx, cursor, cx, cursor - rh)
+            if cidx == 4:
+                waiting = value == "Aguardando cliente"
+                bg = BRAND["status_waiting"] if waiting else BRAND["orange"]
+                fg = "#332500" if waiting else BRAND["white"]
+                badge_w = min(cw - 6, max(34, _string_width(value, FONT_BOLD, 4.0) + 10))
+                _set_fill(c, bg)
+                c.roundRect(cx + 3, cursor - 11.5, badge_w, 8.5, 2.2, fill=1, stroke=0)
+                _set_fill(c, fg)
+                c.setFont(FONT_BOLD, 4.0)
+                c.drawString(cx + 6, cursor - 9.1, value)
+            else:
+                _set_fill(c, BRAND["navy"] if cidx == 0 else BRAND["text"])
+                c.setFont(FONT_BOLD if cidx == 0 else FONT, 4.45)
+                for li, line in enumerate(wrapped[cidx]):
+                    c.drawString(cx + 3, cursor - 8 - li * 5.25, line)
+            cx += cw
+        cursor -= rh
+        consumed += 1
+    return consumed
+
+
 def _draw_pending_pages(c: canvas.Canvas, state: dict[str, Any]) -> None:
     pending = _collect_pending(state)
     if not pending:
         return
-    columns = [("ID", .06), ("ETAPA", .18), ("TÓPICO", .28), ("RESPONSÁVEL", .14), ("STATUS", .09), ("OBSERVAÇÃO / EVIDÊNCIA", .25)]
-    rows = [[r[k] for k in ("ID", "ETAPA", "TÓPICO", "RESPONSÁVEL", "STATUS", "OBSERVAÇÃO / EVIDÊNCIA")] for r in pending]
-    offset = 0; page = 1
-    while offset < len(rows):
+    offset = 0
+    page = 1
+    while offset < len(pending):
         c.showPage()
-        used = _draw_table_page(c, "PENDÊNCIAS DA IMPLANTAÇÃO", columns, rows[offset:], f"Pendências {page}")
-        if used <= 0: break
-        offset += used; page += 1
+        used = _draw_pending_table_page(c, pending[offset:], len(pending), page)
+        if used <= 0:
+            break
+        offset += used
+        page += 1
 
 
 def _draw_item_note_pages(c: canvas.Canvas, state: dict[str, Any]) -> None:
@@ -834,28 +1046,16 @@ def _visual_pdf(state: dict[str, Any]) -> bytes:
 
     _draw_page_one(c, state)
     c.showPage()
-    overflow_stages, next_history = _draw_page_two(c, state)
+    observation_overflow, next_history = _draw_page_two(c, state)
 
+    # Qualquer observação que ultrapasse os cards da Página 2 continua antes
+    # da seção de pendências, preservando a ordem lógica solicitada.
+    if observation_overflow:
+        _draw_observation_continuation_pages(c, observation_overflow)
+
+    # Pendências são uma seção própria e estritamente filtrada; observações
+    # concluídas permanecem apenas nos cards de observações.
     _draw_pending_pages(c, state)
-    _draw_item_note_pages(c, state)
-
-    # Páginas 1 e 2 permanecem o modelo principal. Páginas adicionais só são
-    # criadas se observações/histórico digitados pelo usuário excederem a área
-    # física, evitando qualquer perda de conteúdo da edição.
-    continuation_page = 1
-    if overflow_stages:
-        c.showPage()
-        stage_states = state.get("stages", [])
-        pending = [
-            (STAGES[idx]["title"], str(stage_states[idx].get("observations", "")))
-            for idx in overflow_stages
-            if idx < len(stage_states)
-        ]
-        while pending:
-            pending = _draw_text_continuation_page(c, "OBSERVAÇÕES POR ETAPA - CONTINUAÇÃO", pending, continuation_page)
-            continuation_page += 1
-            if pending:
-                c.showPage()
 
     history = state.get("history", [])
     history_page = 1

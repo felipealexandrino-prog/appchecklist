@@ -127,7 +127,7 @@ with st.sidebar:
 
 hero()
 
-page1, page2, pending_tab = st.tabs(["Página 1 · Checklist", "Página 2 · Observações e histórico", "Pendências"])
+page1, page2 = st.tabs(["Página 1 · Checklist", "Página 2 · Observações, pendências e histórico"])
 
 with page1:
     render_page_intro(
@@ -141,9 +141,11 @@ with page1:
 
 with page2:
     render_page_intro(
-        "Página 2 — 9 caixas de observações por etapa e seção imutável de Atualizações Diárias / Histórico."
+        "Página 2 — observações vinculadas por item/etapa, registros manuais, Pendências da Implantação e histórico diário imutável."
     )
     render_observations(state)
+    st.divider()
+    render_pending_section(state)
     st.divider()
     render_history(state)
 
@@ -225,8 +227,3 @@ with page2:
             st.caption("O download corresponde ao estado finalizado acima.")
         else:
             st.info("O download é liberado após preencher a atualização obrigatória do dia e finalizar.")
-
-
-with pending_tab:
-    render_page_intro("Lista dinâmica consolidada das pendências ativas da implantação.")
-    render_pending_section(st.session_state.checklist_state)

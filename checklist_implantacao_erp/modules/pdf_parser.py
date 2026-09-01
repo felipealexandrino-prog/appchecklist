@@ -208,11 +208,13 @@ def _migrate_legacy_schema(raw: dict[str, Any], target: dict[str, Any]) -> tuple
 def _normalize_state(state: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     target = new_state()
     version = str(state.get("schema_version", ""))
-    if version in {SCHEMA_VERSION, "3.0", "2.0"}:
+    if version in {SCHEMA_VERSION, "3.1", "3.0", "2.0"}:
         if version == SCHEMA_VERSION:
             warnings = []
+        elif version == "3.1":
+            warnings = ["PDF da versão 3.1 migrado para 3.2; observações e pendências foram preservadas e os IDs visuais passam a ser estáveis por etapa."]
         elif version == "3.0":
-            warnings = ["PDF da versão 3.0 migrado para 3.1; o novo status de Integrações inicia vazio e o texto existente é preservado."]
+            warnings = ["PDF da versão 3.0 migrado para 3.2; o novo status de Integrações inicia vazio e o texto existente é preservado."]
         else:
             warnings = ["PDF da versão 2.0 migrado: checkboxes marcados foram convertidos para status Ok."]
         return _merge_current_schema(state, target), warnings
