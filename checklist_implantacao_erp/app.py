@@ -156,8 +156,9 @@ with page2:
     st.markdown(
         """
         <div class="obj-finalization-note">
-            Para liberar o PDF atualizado, preencha obrigatoriamente as <strong>2 frases de atualização do dia</strong>.
-            Elas serão inseridas em menor escala na seção <strong>Atualizações Diárias / Histórico</strong> e,
+            Para liberar o PDF atualizado, preencha a <strong>Atualização do dia</strong>.
+            O campo <strong>Próximos tópicos a serem discutidos</strong> é opcional. Ambos serão inseridos em menor escala
+            na seção <strong>Atualizações Diárias / Histórico</strong> e,
             nas próximas importações, permanecerão somente para leitura.
         </div>
         """,
@@ -166,15 +167,15 @@ with page2:
 
     fr = st.session_state.finalization_revision
     phrase_1 = st.text_area(
-        "Frase 1 — Atualização do dia *",
+        "Atualização do dia *",
         key=f"final:{fr}:phrase_1",
-        placeholder="Descreva a primeira atualização obrigatória do dia.",
+        placeholder="Descreva a atualização realizada no dia.",
         height=86,
     )
     phrase_2 = st.text_area(
-        "Frase 2 — Atualização do dia *",
+        "Próximos tópicos a serem discutidos",
         key=f"final:{fr}:phrase_2",
-        placeholder="Descreva a segunda atualização obrigatória do dia.",
+        placeholder="Opcional: registre os próximos assuntos, validações ou decisões a tratar.",
         height=86,
     )
 
@@ -188,10 +189,10 @@ with page2:
             type="primary",
             use_container_width=True,
             disabled=not can_finalize,
-            help=None if can_finalize else "Preencha as duas frases obrigatórias para liberar a finalização.",
+            help=None if can_finalize else "Preencha a atualização do dia para liberar a finalização.",
         )
         if not can_finalize:
-            st.caption("O PDF só pode ser gerado depois que as duas frases obrigatórias forem preenchidas.")
+            st.caption("O PDF só pode ser gerado depois que a atualização obrigatória do dia for preenchida.")
 
         if finalize_clicked:
             errors = validate_daily_phrases(phrase_1, phrase_2)
@@ -205,7 +206,7 @@ with page2:
                 st.session_state.last_pdf_bytes = pdf_bytes
                 st.session_state.last_pdf_digest = state_digest(finalized_state)
                 st.session_state.finalization_revision += 1
-                st.success("Dia finalizado. As 2 frases foram registradas no histórico e o PDF foi liberado.")
+                st.success("Dia finalizado. A atualização foi registrada no histórico e o PDF foi liberado.")
                 st.rerun()
 
     with download_col:
@@ -223,7 +224,7 @@ with page2:
             )
             st.caption("O download corresponde ao estado finalizado acima.")
         else:
-            st.info("O download é liberado somente após a finalização com as 2 frases obrigatórias.")
+            st.info("O download é liberado após preencher a atualização obrigatória do dia e finalizar.")
 
 
 with pending_tab:

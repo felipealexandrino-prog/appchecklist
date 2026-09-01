@@ -5,8 +5,6 @@ def validate_daily_phrases(phrase_1: str, phrase_2: str) -> list[str]:
     errors: list[str] = []
     if not phrase_1 or not phrase_1.strip():
         errors.append("A primeira frase de atualização é obrigatória.")
-    if not phrase_2 or not phrase_2.strip():
-        errors.append("A segunda frase de atualização é obrigatória.")
     return errors
 
 

@@ -11,7 +11,7 @@ Aplicação Streamlit sem banco de dados para editar, finalizar, exportar e reim
 - `modules/state_manager.py`: append do histórico, checksums e digest do estado.
 - `modules/pdf_generator.py`: PDF A4 Landscape em duas páginas principais + continuações quando necessárias.
 - `modules/pdf_parser.py`: restauração determinística e migração de versões anteriores.
-- `modules/validators.py`: regras de upload e obrigatoriedade das duas frases.
+- `modules/validators.py`: regras de upload e obrigatoriedade da atualização diária; próximos tópicos são opcionais.
 - `tests/`: regressão de conteúdo, layout, histórico e round-trip.
 
 ## Persistência sem banco

@@ -550,8 +550,15 @@ def _history_entry_lines(entry: dict[str, Any], size: float, width: float) -> li
     finalized_by = str(entry.get("finalized_by", "")).strip()
     heading = timestamp + (f" - {finalized_by}" if finalized_by else "")
     lines: list[tuple[str, str]] = [("head", heading)]
-    for prefix, key in (("1. ", "phrase_1"), ("2. ", "phrase_2")):
-        wrapped = _wrap_width(prefix + str(entry.get(key, "")), FONT, size, width)
+    history_fields = (
+        ("Atualização do dia: ", "phrase_1", False),
+        ("Próximos tópicos a serem discutidos: ", "phrase_2", True),
+    )
+    for prefix, key, optional in history_fields:
+        value = str(entry.get(key, "")).strip()
+        if optional and not value:
+            value = "-"
+        wrapped = _wrap_width(prefix + value, FONT, size, width)
         lines.extend(("body", line) for line in wrapped)
     return lines
 
@@ -658,7 +665,7 @@ def _collect_pending(state: dict[str, Any]) -> list[dict[str, str]]:
                 rows.append({
                     "ID": f"{idx+1:02d}.{stage_counter:02d}",
                     "ETAPA": stage_schema["title"],
-                    "PENDÊNCIA": label,
+                    "TÓPICO": label,
                     "RESPONSÁVEL": str(im.get("responsible", "")).strip(),
                     "STATUS": "A.C" if status == "aguardando_cliente" else "Obs. ativa",
                     "OBSERVAÇÃO / EVIDÊNCIA": note,
@@ -738,8 +745,8 @@ def _draw_pending_pages(c: canvas.Canvas, state: dict[str, Any]) -> None:
     pending = _collect_pending(state)
     if not pending:
         return
-    columns = [("ID", .06), ("ETAPA", .18), ("PENDÊNCIA", .28), ("RESPONSÁVEL", .14), ("STATUS", .09), ("OBSERVAÇÃO / EVIDÊNCIA", .25)]
-    rows = [[r[k] for k in ("ID", "ETAPA", "PENDÊNCIA", "RESPONSÁVEL", "STATUS", "OBSERVAÇÃO / EVIDÊNCIA")] for r in pending]
+    columns = [("ID", .06), ("ETAPA", .18), ("TÓPICO", .28), ("RESPONSÁVEL", .14), ("STATUS", .09), ("OBSERVAÇÃO / EVIDÊNCIA", .25)]
+    rows = [[r[k] for k in ("ID", "ETAPA", "TÓPICO", "RESPONSÁVEL", "STATUS", "OBSERVAÇÃO / EVIDÊNCIA")] for r in pending]
     offset = 0; page = 1
     while offset < len(rows):
         c.showPage()

@@ -32,7 +32,7 @@ O projeto foi organizado para se alinhar a princípios públicos das famílias I
 
 ## Finalização diária
 
-- A ação de finalização permanece indisponível enquanto uma das duas frases obrigatórias estiver vazia.
+- A ação de finalização permanece indisponível somente enquanto a atualização obrigatória do dia estiver vazia; o campo de próximos tópicos é opcional.
 - O download só existe para um estado que já foi finalizado e cujo digest ainda corresponde ao estado atual da interface.
 - Qualquer edição posterior invalida o PDF anterior, evitando exportação divergente.
 - Entradas históricas reimportadas são renderizadas como conteúdo de somente leitura; checkups, cabeçalho, confirmação e observações seguem editáveis.

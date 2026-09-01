@@ -83,11 +83,11 @@ O PDF é gerado em **A4 Landscape**. As duas páginas acima são sempre as pági
 
 ## 5. Regra obrigatória de finalização diária
 
-O PDF para download só é liberado quando as duas frases de atualização do dia forem preenchidas.
+O PDF para download é liberado quando a atualização obrigatória do dia estiver preenchida; “Próximos tópicos a serem discutidos” é opcional.
 
 Ao finalizar:
 
-1. as duas frases são anexadas ao histórico;
+1. a atualização do dia e, quando informado, os próximos tópicos são anexados ao histórico;
 2. o PDF é regenerado;
 3. as frases aparecem em tamanho reduzido em `Atualizações Diárias / Histórico`;
 4. o download é liberado;
@@ -142,7 +142,7 @@ python -m pytest -q
 
 A suíte valida:
 
-- obrigatoriedade das duas frases;
+- obrigatoriedade apenas da atualização do dia;
 - histórico por append e checksums;
 - round-trip `estado → PDF → estado`;
 - A4 Landscape e estrutura das páginas;

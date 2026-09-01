@@ -103,7 +103,7 @@ def _render_item_controls(stage_state: dict[str, Any], check_id: str, label: str
     status_col, text_col, obs_col = st.columns([0.72, 5.6, 0.9], gap="small", vertical_alignment="center")
     with status_col:
         _status_badge(current)
-        if st.button("↻", key=_key(f"stage.{stage_index}.cycle.{check_id}"), help="Clique para alternar: vazio → A.C → Ok → Disp.", use_container_width=True):
+        if st.button("↻", key=_key(f"stage.{stage_index}.cycle.{check_id}"), use_container_width=True):
             checks[check_id] = _next_status(current)
             touch(state)
             st.rerun()
@@ -152,7 +152,7 @@ def _render_check_field_controls(stage_state: dict[str, Any], row: dict[str, Any
     status_col, label_col, field_col, obs_col = st.columns([0.72, 1.35, 3.9, 0.9], gap="small", vertical_alignment="center")
     with status_col:
         _status_badge(current)
-        if st.button("↻", key=_key(f"stage.{stage_index}.cycle.{check_id}"), help="Clique para alternar: vazio → A.C → Ok → Disp.", use_container_width=True):
+        if st.button("↻", key=_key(f"stage.{stage_index}.cycle.{check_id}"), use_container_width=True):
             checks[check_id] = _next_status(current)
             touch(state)
             st.rerun()
@@ -382,7 +382,7 @@ def collect_pending_items(state: dict[str, Any]) -> list[dict[str, str]]:
                 result.append({
                     "ID": f"{idx+1:02d}.{len(result)+1:02d}",
                     "ETAPA": stage_schema["title"],
-                    "PENDÊNCIA": label,
+                    "TÓPICO": label,
                     "RESPONSÁVEL": str(item_meta.get("responsible", "")).strip(),
                     "STATUS": "A.C" if status == "aguardando_cliente" else "Obs. ativa",
                     "OBSERVAÇÃO / EVIDÊNCIA": note,
@@ -401,7 +401,7 @@ def render_pending_section(state: dict[str, Any]) -> None:
     if not pending:
         st.success("Nenhuma pendência ativa no momento.")
         return
-    st.dataframe(pending, use_container_width=True, hide_index=True, column_order=["ID", "ETAPA", "PENDÊNCIA", "RESPONSÁVEL", "STATUS", "OBSERVAÇÃO / EVIDÊNCIA"])
+    st.dataframe(pending, use_container_width=True, hide_index=True, column_order=["ID", "ETAPA", "TÓPICO", "RESPONSÁVEL", "STATUS", "OBSERVAÇÃO / EVIDÊNCIA"])
 
 
 def render_history(state: dict[str, Any]) -> None:
@@ -423,6 +423,7 @@ def render_history(state: dict[str, Any]) -> None:
         phrase_2 = escape(str(entry.get("phrase_2", "")))
         st.markdown(
             f'<div class="obj-history"><div class="obj-history-date">🔒 {escape(display_date)}{actor}</div>'
-            f'<div><strong>1.</strong> {phrase_1}</div><div><strong>2.</strong> {phrase_2}</div>'
+            f'<div><strong>Atualização do dia:</strong> {phrase_1}</div>'
+            f'<div><strong>Próximos tópicos a serem discutidos:</strong> {phrase_2 or "—"}</div>'
             '<div class="obj-lock">Histórico bloqueado para edição.</div></div>', unsafe_allow_html=True
         )
