@@ -11,7 +11,7 @@ def _all_schema_text() -> str:
             parts.append(section.get("title", ""))
             rows.extend(section.get("rows", []))
         for row in rows:
-            if row.get("type") == "check":
+            if row.get("type") in {"check", "check_field"}:
                 parts.append(row["label"])
             elif row.get("type") == "inline_checks":
                 parts.extend(item["label"] for item in row.get("items", []))
@@ -45,10 +45,10 @@ def test_official_content_is_present_without_summary():
         assert item in text
 
 
-def test_complete_schema_has_nine_stages_and_eighty_checkboxes():
+def test_complete_schema_has_nine_stages_and_eighty_one_checkboxes():
     state = new_state()
     assert len(state["stages"]) == 9
-    assert sum(len(stage["checks"]) for stage in state["stages"]) == 80
+    assert sum(len(stage["checks"]) for stage in state["stages"]) == 81
 
 
 def test_every_official_label_is_rendered_on_pdf_page_one():
@@ -72,6 +72,8 @@ def test_every_official_label_is_rendered_on_pdf_page_one():
         for row in rows:
             if row.get("type") == "check":
                 required.append(row["label"])
+            elif row.get("type") == "check_field":
+                required.append(f"{row['label']}:")
             elif row.get("type") == "inline_checks":
                 required.extend(item["label"] for item in row.get("items", []))
             elif row.get("type") == "field":

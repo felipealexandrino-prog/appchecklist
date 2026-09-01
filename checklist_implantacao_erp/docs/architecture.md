@@ -18,7 +18,7 @@ Aplicação Streamlit sem banco de dados para editar, finalizar, exportar e reim
 Cada PDF contém a representação visual, um `checklist_state.json` anexado internamente e uma cópia compactada em metadados. A restauração usa o estado estruturado, não OCR.
 
 ## Schema e conteúdo
-O schema 2.0 representa as 9 etapas oficiais, 80 checkboxes, campos auxiliares e rodapés. UI e PDF leem a mesma fonte, reduzindo risco de divergência.
+O schema 3.1 representa as 9 etapas oficiais, 81 itens de status, campos auxiliares e rodapés. UI e PDF leem a mesma fonte, reduzindo risco de divergência.
 
 ## Histórico
 A finalização sempre acrescenta um novo registro. Entradas antigas são exibidas somente para leitura e possuem checksum SHA-256. A garantia é de aplicação; adulteração manual externa requer persistência/assinatura com segredo para ser impedida criptograficamente.

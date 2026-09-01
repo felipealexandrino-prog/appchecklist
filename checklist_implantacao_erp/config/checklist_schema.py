@@ -7,7 +7,7 @@ resumos, divergências ou duplicação de conteúdo em arquivos diferentes.
 
 APP_NAME = "Checklist Inteligente de Implantação ERP"
 COMPANY_NAME = "Objetivo Sistemas"
-SCHEMA_VERSION = "3.0"
+SCHEMA_VERSION = "3.1"
 
 BRAND = {
     "navy": "#191D3A",
@@ -64,6 +64,11 @@ def field(id_: str, label: str) -> dict:
     return {"type": "field", "id": id_, "label": label}
 
 
+def check_field(id_: str, label: str) -> dict:
+    """Item com status de checklist e campo de texto associado na mesma linha."""
+    return {"type": "check_field", "id": id_, "label": label}
+
+
 def note(text: str) -> dict:
     return {"type": "note", "text": text}
 
@@ -102,7 +107,7 @@ STAGES = [
                         ("conciliacao_bancaria", "Concil. bancária"),
                         ("conciliacao_cartoes", "Concil. cartões"),
                     ),
-                    field("integracoes", "Integrações"),
+                    check_field("integracoes", "Integrações"),
                 ],
             },
             {

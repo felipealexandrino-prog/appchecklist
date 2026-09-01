@@ -15,6 +15,33 @@ from config.checklist_schema import (
 
 CHECK_STATUSES = ("vazio", "aguardando_cliente", "ok", "dispensado")
 
+SERVICE_DECISION_IDS = frozenset({"modulo_servicos_sim", "modulo_servicos_nao"})
+
+
+def stage_check_ids(stage_schema: dict[str, Any], stage_index: int) -> list[str]:
+    """IDs dos checks realmente exibidos como itens clicáveis do card."""
+    ids: list[str] = []
+    rows = list(stage_schema.get("prelude", []))
+    for section in stage_schema.get("sections", []):
+        rows.extend(section.get("rows", []))
+    for row in rows:
+        if row.get("type") in {"check", "check_field"}:
+            ids.append(row["id"])
+        elif row.get("type") == "inline_checks":
+            row_ids = [item["id"] for item in row.get("items", [])]
+            if stage_index == 2 and set(row_ids) == SERVICE_DECISION_IDS:
+                continue
+            ids.extend(row_ids)
+    return ids
+
+
+def stage_progress(stage_schema: dict[str, Any], stage_state: dict[str, Any], stage_index: int) -> tuple[int, int]:
+    """Ok e Dispensado contam como resolvidos; vazio e A.C não contam."""
+    ids = stage_check_ids(stage_schema, stage_index)
+    checks = stage_state.get("checks", {})
+    resolved = sum(1 for check_id in ids if checks.get(check_id) in ("ok", "dispensado"))
+    return resolved, len(ids)
+
 
 def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
@@ -28,10 +55,12 @@ def _stage_defaults(stage_schema: dict[str, Any]) -> dict[str, Any]:
     def consume_rows(rows: list[dict[str, Any]]) -> None:
         for row in rows:
             row_type = row.get("type")
-            if row_type == "check":
+            if row_type in {"check", "check_field"}:
                 check_id = row["id"]
                 checks[check_id] = "vazio"
                 item_meta[check_id] = {"note": "", "responsible": "", "pending_active": False}
+                if row_type == "check_field":
+                    fields[check_id] = ""
             elif row_type == "inline_checks":
                 for item in row.get("items", []):
                     check_id = item["id"]

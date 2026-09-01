@@ -78,7 +78,7 @@ def _stage_label_to_id(stage_schema: dict[str, Any]) -> dict[str, str]:
     for section in stage_schema.get("sections", []):
         rows.extend(section.get("rows", []))
     for row in rows:
-        if row.get("type") == "check":
+        if row.get("type") in {"check", "check_field"}:
             result[str(row.get("label", "")).strip()] = row["id"]
         elif row.get("type") == "inline_checks":
             for item in row.get("items", []):
@@ -208,8 +208,13 @@ def _migrate_legacy_schema(raw: dict[str, Any], target: dict[str, Any]) -> tuple
 def _normalize_state(state: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     target = new_state()
     version = str(state.get("schema_version", ""))
-    if version in {SCHEMA_VERSION, "2.0"}:
-        warnings = [] if version == SCHEMA_VERSION else ["PDF da versão 2.0 migrado: checkboxes marcados foram convertidos para status Ok."]
+    if version in {SCHEMA_VERSION, "3.0", "2.0"}:
+        if version == SCHEMA_VERSION:
+            warnings = []
+        elif version == "3.0":
+            warnings = ["PDF da versão 3.0 migrado para 3.1; o novo status de Integrações inicia vazio e o texto existente é preservado."]
+        else:
+            warnings = ["PDF da versão 2.0 migrado: checkboxes marcados foram convertidos para status Ok."]
         return _merge_current_schema(state, target), warnings
     return _migrate_legacy_schema(state, target)
 

@@ -15,8 +15,9 @@ from components import (
     render_observations,
     render_page_intro,
     render_pending_section,
+    stage_progress,
 )
-from config.checklist_schema import APP_NAME
+from config.checklist_schema import APP_NAME, STAGES
 from models import new_state
 from modules import (
     ChecklistPdfError,
@@ -65,10 +66,13 @@ def invalidate_export_if_changed() -> None:
 def checklist_progress(state: dict) -> tuple[int, int]:
     resolved = 0
     total = 0
-    for stage in state.get("stages", []):
-        checks = stage.get("checks", {})
-        total += len(checks)
-        resolved += sum(1 for value in checks.values() if value in ("ok", "dispensado"))
+    stage_states = state.get("stages", [])
+    for idx, stage_schema in enumerate(STAGES):
+        if idx >= len(stage_states):
+            continue
+        stage_resolved, stage_total = stage_progress(stage_schema, stage_states[idx], idx)
+        resolved += stage_resolved
+        total += stage_total
     return resolved, total
 
 

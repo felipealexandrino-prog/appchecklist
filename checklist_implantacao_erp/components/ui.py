@@ -16,7 +16,7 @@ from config.checklist_schema import (
     STAGE_FOOTER_LABEL,
     STAGES,
 )
-from models.checklist_state import CHECK_STATUSES, touch
+from models.checklist_state import CHECK_STATUSES, SERVICE_DECISION_IDS, stage_progress, touch
 
 STATUS_META = {
     "vazio": {"label": "—", "short": "", "class": "empty"},
@@ -43,6 +43,8 @@ def _next_status(current: str) -> str:
     except ValueError:
         idx = 0
     return CHECK_STATUSES[(idx + 1) % len(CHECK_STATUSES)]
+
+
 
 
 def hero() -> None:
@@ -135,6 +137,64 @@ def _render_item_controls(stage_state: dict[str, Any], check_id: str, label: str
                 touch(state)
 
 
+def _render_check_field_controls(stage_state: dict[str, Any], row: dict[str, Any], stage_index: int, state: dict[str, Any]) -> None:
+    check_id = row["id"]
+    label = row["label"]
+    checks = stage_state.setdefault("checks", {})
+    fields = stage_state.setdefault("fields", {})
+    meta_map = stage_state.setdefault("item_meta", {})
+    item_meta = meta_map.setdefault(check_id, {"note": "", "responsible": "", "pending_active": False})
+    current = str(checks.get(check_id, "vazio"))
+    if current not in CHECK_STATUSES:
+        current = "ok" if bool(current) else "vazio"
+        checks[check_id] = current
+
+    status_col, label_col, field_col, obs_col = st.columns([0.72, 1.35, 3.9, 0.9], gap="small", vertical_alignment="center")
+    with status_col:
+        _status_badge(current)
+        if st.button("↻", key=_key(f"stage.{stage_index}.cycle.{check_id}"), help="Clique para alternar: vazio → A.C → Ok → Disp.", use_container_width=True):
+            checks[check_id] = _next_status(current)
+            touch(state)
+            st.rerun()
+    with label_col:
+        st.markdown(f'<div class="obj-check-label">{escape(label)}</div>', unsafe_allow_html=True)
+    with field_col:
+        value = st.text_input(
+            label,
+            value=str(fields.get(check_id, "")),
+            label_visibility="collapsed",
+            placeholder="Descreva as integrações...",
+            key=_key(f"stage.{stage_index}.field.{check_id}"),
+        )
+        _update_if_changed(fields, check_id, value, state)
+    with obs_col:
+        pop = st.popover("📝", help="Observação / responsável deste item", use_container_width=True)
+        with pop:
+            note = st.text_area(
+                "Observação / evidência", value=str(item_meta.get("note", "")),
+                key=_key(f"stage.{stage_index}.itemmeta.{check_id}.note"), height=90,
+                placeholder="Anotação rápida, evidência ou detalhe da pendência..."
+            )
+            responsible = st.text_input(
+                "Responsável", value=str(item_meta.get("responsible", "")),
+                key=_key(f"stage.{stage_index}.itemmeta.{check_id}.responsible"),
+                placeholder="Cliente, técnico, contador..."
+            )
+            pending_active = st.toggle(
+                "Observação representa pendência ativa", value=bool(item_meta.get("pending_active", False)),
+                key=_key(f"stage.{stage_index}.itemmeta.{check_id}.pending")
+            )
+            changed = False
+            if note != item_meta.get("note", ""):
+                item_meta["note"] = note; changed = True
+            if responsible != item_meta.get("responsible", ""):
+                item_meta["responsible"] = responsible; changed = True
+            if pending_active != bool(item_meta.get("pending_active", False)):
+                item_meta["pending_active"] = pending_active; changed = True
+            if changed:
+                touch(state)
+
+
 def _render_inline_checks(stage_state: dict[str, Any], row: dict[str, Any], stage_index: int, state: dict[str, Any]) -> None:
     # Mantém o conteúdo integral, mas cada item usa o mesmo mecanismo de 4 estados.
     for item in row.get("items", []):
@@ -189,6 +249,8 @@ def _render_stage_row(stage_state: dict[str, Any], row: dict[str, Any], stage_in
     row_type = row.get("type")
     if row_type == "check":
         _render_item_controls(stage_state, row["id"], row["label"], stage_index, state)
+    elif row_type == "check_field":
+        _render_check_field_controls(stage_state, row, stage_index, state)
     elif row_type == "inline_checks":
         # A pergunta Sim/Não da etapa 03 tem controle dedicado logo acima.
         ids = {i.get("id") for i in row.get("items", [])}
@@ -202,8 +264,19 @@ def _render_stage_row(stage_state: dict[str, Any], row: dict[str, Any], stage_in
 
 
 def _render_stage_card(stage_schema: dict[str, Any], stage_state: dict[str, Any], stage_index: int, state: dict[str, Any]) -> None:
+    resolved, total = stage_progress(stage_schema, stage_state, stage_index)
+    complete = total > 0 and resolved == total
+    progress_class = "complete" if complete else ""
     with st.container(border=True):
-        st.markdown(f'<div class="obj-stage-title">{escape(stage_schema["title"])}</div>', unsafe_allow_html=True)
+        if complete:
+            st.markdown('<span class="obj-stage-complete-marker"></span>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="obj-stage-heading">'
+            f'<div class="obj-stage-title">{escape(stage_schema["title"])}</div>'
+            f'<div class="obj-stage-progress {progress_class}">{resolved}/{total}</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
         st.markdown(f'<div class="obj-stage-objective"><strong>Objetivo:</strong> {escape(stage_schema["objective"])}</div>', unsafe_allow_html=True)
         if stage_schema["id"] == "etapa_03":
             _render_service_question(stage_state, stage_index, state)
@@ -295,7 +368,7 @@ def collect_pending_items(state: dict[str, Any]) -> list[dict[str, str]]:
         for section in stage_schema.get("sections", []):
             rows.extend(section.get("rows", []))
         for row in rows:
-            if row.get("type") == "check":
+            if row.get("type") in {"check", "check_field"}:
                 label_map[row["id"]] = row["label"]
             elif row.get("type") == "inline_checks":
                 for item in row.get("items", []):

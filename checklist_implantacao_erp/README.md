@@ -46,7 +46,7 @@ checklist_implantacao_erp/
 
 - Cabeçalho operacional com Empresa / Cliente, Responsável, WhatsApp, Técnico Responsável, datas e particularidades;
 - 9 etapas completas com objetivos e todos os subgrupos;
-- **80 checkboxes** operacionais;
+- **81 itens de status** operacionais (incluindo o check associado ao campo Integrações);
 - campos específicos como Integrações e Responsável pela tratativa;
 - Início, Conclusão e Assinatura no rodapé de cada uma das 9 etapas;
 - Confirmação Geral da Implantação;
@@ -63,7 +63,7 @@ O CSS não força fundo branco nem texto preto na página. A interface utiliza a
 - `var(--text-color)`
 - `var(--primary-color)`
 
-Inputs, textareas, checkboxes, cards, tabs, títulos e histórico acompanham Light/Dark/System. Os campos permanecem nativos do Streamlit: clicou, já pode digitar; checkboxes respondem com um clique e não existe `st.form` intermediário.
+Inputs, textareas, controles de status, cards, tabs, títulos e histórico acompanham Light/Dark/System. Os campos permanecem nativos do Streamlit: clicou, já pode digitar; os controles de status respondem com um clique e não existe `st.form` intermediário.
 
 ## 4. Estrutura visual
 
@@ -148,7 +148,7 @@ A suíte valida:
 - A4 Landscape e estrutura das páginas;
 - presença do conteúdo oficial no schema;
 - presença dos textos oficiais no PDF renderizado/extrável;
-- total de 9 etapas e 80 checkboxes.
+- total de 9 etapas e 81 itens de status, incluindo 19 itens na Etapa 01.
 
 ## 9. Deploy no Streamlit Community Cloud
 
@@ -164,6 +164,14 @@ Não é necessário banco, volume persistente ou serviço externo.
 ## 10. Observação de segurança e imutabilidade
 
 O histórico é imutável **pela aplicação**: registros anteriores não recebem widgets de edição e cada registro possui checksum SHA-256 para detecção de alteração acidental. Como o projeto deliberadamente não possui banco nem segredo persistente no servidor, não é possível garantir imutabilidade criptográfica contra alguém que deliberadamente edite o arquivo PDF/JSON fora do sistema.
+
+## Versão 5 - correção de tema e conclusão visual por etapa
+
+A V5 corrige o erro de execução do CSS no Streamlit Cloud removendo CSS de dentro de `f-string`. As cores corporativas são injetadas por placeholders, evitando que chaves CSS sejam interpretadas como expressões Python.
+
+Cada card agora exibe um contador `resolvidos/total`. Apenas estados **Ok** e **Disp.** incrementam o contador; **Vazio** e **A.C** não contam. Quando a etapa chega a 100%, o card recebe borda e sombra verde na interface e borda verde com contador destacado no PDF. A Etapa 01 passa a ter **19/19** porque o item **Integrações** possui tanto status quanto campo de texto, conforme o checklist original.
+
+A compatibilidade com PDFs V4 (schema 3.0) foi preservada: o texto antigo de Integrações continua carregado e apenas o novo status desse item inicia vazio.
 
 ## Versão 4 - estados inteligentes, observações por item e pendências
 

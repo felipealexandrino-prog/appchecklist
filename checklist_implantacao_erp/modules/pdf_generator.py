@@ -207,6 +207,8 @@ def _row_height(row: dict[str, Any], font_size: float, width: float) -> float:
     if row_type == "check":
         lines = _wrap_width(row["label"], FONT, font_size, width - 15)
         return max(font_size + 1.2, len(lines) * leading) + 0.9
+    if row_type == "check_field":
+        return font_size * 1.30 + 1.1
     if row_type == "inline_checks":
         items = row.get("items", [])
         col_w = width / max(1, len(items))
@@ -298,6 +300,24 @@ def _draw_stage_row(c: canvas.Canvas, stage_state: dict[str, Any], row: dict[str
                 c.drawString(bx + 14.5, y_top - font_size + 0.7 - line_idx * leading, line)
         return y_top - (max(font_size + 1.2, max_lines * leading) + 0.9)
 
+    if row_type == "check_field":
+        badge_w = _draw_check(c, str(checks.get(row["id"], "vazio")), x, y_top, font_size)
+        label = f"{row['label']}:"
+        text_x = x + badge_w + 1.7
+        _set_fill(c, BRAND["text"])
+        c.setFont(FONT_BOLD, font_size)
+        c.drawString(text_x, y_top - font_size + 0.7, label)
+        label_w = _string_width(label, FONT_BOLD, font_size)
+        line_x = text_x + label_w + 2.2
+        line_w = max(8, width - (line_x - x))
+        _set_stroke(c, BRAND["border"])
+        c.line(line_x, y_top - font_size + 0.1, x + width, y_top - font_size + 0.1)
+        value = str(fields.get(row["id"], ""))
+        if value:
+            _set_fill(c, BRAND["text"])
+            _draw_fitted(c, value, line_x + 1, y_top - font_size + 1.0, line_w - 2, size=font_size, min_size=2.5)
+        return y_top - (font_size * 1.30 + 1.1)
+
     if row_type == "field":
         label = f"{row['label']}:"
         _set_fill(c, BRAND["text"])
@@ -353,10 +373,34 @@ def _draw_stage_footer(c: canvas.Canvas, stage_state: dict[str, Any], x: float, 
             c.line(bx + label_w + 1.2, baseline - 0.5, bx + col_w - 2.5, baseline - 0.5)
 
 
+def _stage_progress_for_pdf(stage_schema: dict[str, Any], stage_state: dict[str, Any]) -> tuple[int, int]:
+    """Conta somente itens visíveis; Ok e Disp. são considerados resolvidos."""
+    ids: list[str] = []
+    rows = list(stage_schema.get("prelude", []))
+    for section in stage_schema.get("sections", []):
+        rows.extend(section.get("rows", []))
+    for row in rows:
+        if row.get("type") in {"check", "check_field"}:
+            ids.append(row["id"])
+        elif row.get("type") == "inline_checks":
+            row_ids = [item["id"] for item in row.get("items", [])]
+            if stage_schema.get("id") == "etapa_03" and set(row_ids) == {"modulo_servicos_sim", "modulo_servicos_nao"}:
+                continue
+            ids.extend(row_ids)
+    checks = stage_state.get("checks", {})
+    resolved = sum(1 for check_id in ids if checks.get(check_id) in ("ok", "dispensado"))
+    return resolved, len(ids)
+
+
 def _draw_stage_card(c: canvas.Canvas, stage_schema: dict[str, Any], stage_state: dict[str, Any], x: float, y: float, w: float, h: float) -> None:
+    resolved, total = _stage_progress_for_pdf(stage_schema, stage_state)
+    complete = total > 0 and resolved == total
+
     _set_fill(c, BRAND["white"])
-    _set_stroke(c, BRAND["border"])
+    _set_stroke(c, BRAND["success"] if complete else BRAND["border"])
+    c.setLineWidth(1.15 if complete else 0.55)
     c.roundRect(x, y, w, h, 4.5, fill=1, stroke=1)
+    c.setLineWidth(0.55)
 
     title_h = 15.0
     footer_h = 15.5
@@ -365,7 +409,20 @@ def _draw_stage_card(c: canvas.Canvas, stage_schema: dict[str, Any], stage_state
     c.rect(x, y + h - title_h, w, 4.5, fill=1, stroke=0)
     _set_fill(c, BRAND["white"])
     title = stage_schema["title"]
-    title_size = _fit_font_size(title, FONT_BOLD, 5.75, 4.1, w - 10)
+    progress_text = f"{resolved}/{total}"
+    badge_w = 23.0
+    badge_h = 8.2
+    badge_x = x + w - badge_w - 4.5
+    badge_y = y + h - 11.6
+    _set_fill(c, BRAND["success"] if complete else BRAND["white"])
+    _set_stroke(c, BRAND["success"] if complete else BRAND["border"])
+    c.roundRect(badge_x, badge_y, badge_w, badge_h, 3.8, fill=1, stroke=1)
+    _set_fill(c, BRAND["white"] if complete else BRAND["navy"])
+    c.setFont(FONT_BOLD, 4.35)
+    c.drawCentredString(badge_x + badge_w / 2, badge_y + 2.35, progress_text)
+
+    _set_fill(c, BRAND["white"])
+    title_size = _fit_font_size(title, FONT_BOLD, 5.75, 4.1, w - badge_w - 15)
     c.setFont(FONT_BOLD, title_size)
     c.drawString(x + 5, y + h - 10.3, title)
 
@@ -573,7 +630,7 @@ def _stage_check_labels(stage_schema: dict[str, Any]) -> dict[str, str]:
     for section in stage_schema.get("sections", []):
         rows.extend(section.get("rows", []))
     for row in rows:
-        if row.get("type") == "check":
+        if row.get("type") in {"check", "check_field"}:
             labels[row["id"]] = row["label"]
         elif row.get("type") == "inline_checks":
             for item in row.get("items", []):
