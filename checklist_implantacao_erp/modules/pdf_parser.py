@@ -10,6 +10,11 @@ from typing import Any
 
 from pypdf import PdfReader
 
+try:
+    import pdfplumber
+except ImportError:  # pypdf continua suficiente para PDFs gerados pelo app
+    pdfplumber = None
+
 from config.checklist_schema import SCHEMA_VERSION, STAGES
 from models.checklist_state import new_state
 from modules.state_manager import verify_history_checksums
@@ -50,12 +55,21 @@ def _from_metadata(reader: PdfReader) -> dict[str, Any] | None:
         return None
 
 
-def _legacy_text_hint(reader: PdfReader) -> bool:
+def _legacy_text_hint(reader: PdfReader, data: bytes | None = None) -> bool:
     try:
         text = "\n".join((page.extract_text() or "") for page in reader.pages[:2])
-        return bool(re.search(r"Checklist Inteligente de Implantação ERP", text, re.I))
+        if re.search(r"Checklist Inteligente de Implantação ERP", text, re.I):
+            return True
     except Exception:
-        return False
+        pass
+    if data is not None and pdfplumber is not None:
+        try:
+            with pdfplumber.open(BytesIO(data)) as pdf:
+                text = "\n".join((p.extract_text() or "") for p in pdf.pages[:2])
+            return bool(re.search(r"Checklist Inteligente de Implantação ERP", text, re.I))
+        except Exception:
+            pass
+    return False
 
 
 def _stage_label_to_id(stage_schema: dict[str, Any]) -> dict[str, str]:
@@ -70,6 +84,15 @@ def _stage_label_to_id(stage_schema: dict[str, Any]) -> dict[str, str]:
             for item in row.get("items", []):
                 result[str(item.get("label", "")).strip()] = item["id"]
     return result
+
+
+def _normalize_status(value: Any) -> str:
+    if value in ("vazio", "aguardando_cliente", "ok", "dispensado"):
+        return str(value)
+    # Migração transparente das versões booleanas: True = Ok, False = vazio.
+    if isinstance(value, bool):
+        return "ok" if value else "vazio"
+    return "vazio"
 
 
 def _merge_current_schema(raw: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
@@ -94,7 +117,16 @@ def _merge_current_schema(raw: dict[str, Any], target: dict[str, Any]) -> dict[s
         if isinstance(raw_stage.get("checks"), dict):
             for check_id in target_stage["checks"]:
                 if check_id in raw_stage["checks"]:
-                    target_stage["checks"][check_id] = bool(raw_stage["checks"][check_id])
+                    target_stage["checks"][check_id] = _normalize_status(raw_stage["checks"][check_id])
+        if isinstance(raw_stage.get("item_meta"), dict):
+            for check_id in target_stage["item_meta"]:
+                raw_meta = raw_stage["item_meta"].get(check_id, {})
+                if isinstance(raw_meta, dict):
+                    target_stage["item_meta"][check_id] = {
+                        "note": str(raw_meta.get("note", "")),
+                        "responsible": str(raw_meta.get("responsible", "")),
+                        "pending_active": bool(raw_meta.get("pending_active", False)),
+                    }
         if isinstance(raw_stage.get("fields"), dict):
             for field_id in target_stage["fields"]:
                 if field_id in raw_stage["fields"]:
@@ -104,6 +136,8 @@ def _merge_current_schema(raw: dict[str, Any], target: dict[str, Any]) -> dict[s
                 if field_id in raw_stage["footer"]:
                     target_stage["footer"][field_id] = str(raw_stage["footer"].get(field_id, ""))
         target_stage["observations"] = str(raw_stage.get("observations", ""))
+        if target_stage["id"] == "etapa_03":
+            target_stage["service_module"] = str(raw_stage.get("service_module", ""))
 
     raw_conf = raw.get("confirmation", {}) if isinstance(raw.get("confirmation"), dict) else {}
     for key in target["confirmation"]:
@@ -113,7 +147,6 @@ def _merge_current_schema(raw: dict[str, Any], target: dict[str, Any]) -> dict[s
     if isinstance(raw.get("history"), list):
         target["history"] = deepcopy(raw["history"])
     return target
-
 
 def _migrate_legacy_schema(raw: dict[str, Any], target: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     warnings = [
@@ -153,7 +186,7 @@ def _migrate_legacy_schema(raw: dict[str, Any], target: dict[str, Any]) -> tuple
                 continue
             check_id = label_to_id.get(str(old_item.get("label", "")).strip())
             if check_id:
-                target_stage["checks"][check_id] = bool(old_item.get("checked", False))
+                target_stage["checks"][check_id] = "ok" if bool(old_item.get("checked", False)) else "vazio"
                 carried_old_checks += 1
 
     if old_stages and carried_old_checks == 0:
@@ -175,8 +208,9 @@ def _migrate_legacy_schema(raw: dict[str, Any], target: dict[str, Any]) -> tuple
 def _normalize_state(state: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     target = new_state()
     version = str(state.get("schema_version", ""))
-    if version == SCHEMA_VERSION:
-        return _merge_current_schema(state, target), []
+    if version in {SCHEMA_VERSION, "2.0"}:
+        warnings = [] if version == SCHEMA_VERSION else ["PDF da versão 2.0 migrado: checkboxes marcados foram convertidos para status Ok."]
+        return _merge_current_schema(state, target), warnings
     return _migrate_legacy_schema(state, target)
 
 
@@ -189,7 +223,7 @@ def parse_pdf(data: bytes) -> tuple[dict[str, Any], list[str]]:
 
     state = _from_attachment(reader) or _from_metadata(reader)
     if state is None:
-        if _legacy_text_hint(reader):
+        if _legacy_text_hint(reader, data):
             raise ChecklistPdfError(
                 "O PDF parece ser um checklist visual, mas não possui o estado estruturado embutido. "
                 "A restauração automática fiel exige um PDF previamente exportado por esta aplicação."

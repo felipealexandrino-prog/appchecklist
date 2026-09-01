@@ -7,6 +7,7 @@ from typing import Any
 import streamlit as st
 
 from config.checklist_schema import (
+    BRAND,
     CONFIRMATION_FIELDS,
     CONFIRMATION_TITLE,
     HEADER_FIELDS,
@@ -15,7 +16,14 @@ from config.checklist_schema import (
     STAGE_FOOTER_LABEL,
     STAGES,
 )
-from models.checklist_state import touch
+from models.checklist_state import CHECK_STATUSES, touch
+
+STATUS_META = {
+    "vazio": {"label": "—", "short": "", "class": "empty"},
+    "aguardando_cliente": {"label": "A.C", "short": "A.C", "class": "waiting"},
+    "ok": {"label": "Ok", "short": "Ok", "class": "ok"},
+    "dispensado": {"label": "Disp.", "short": "Disp.", "class": "dispensed"},
+}
 
 
 def _key(path: str) -> str:
@@ -29,12 +37,20 @@ def _update_if_changed(container: dict[str, Any], field: str, value: Any, state:
         touch(state)
 
 
+def _next_status(current: str) -> str:
+    try:
+        idx = CHECK_STATUSES.index(current)
+    except ValueError:
+        idx = 0
+    return CHECK_STATUSES[(idx + 1) % len(CHECK_STATUSES)]
+
+
 def hero() -> None:
     st.markdown(
         """
         <div class="obj-hero">
           <strong>Checklist Inteligente de Implantação ERP</strong><br>
-          <small>Objetivo Sistemas • edição direta, continuidade por PDF e histórico diário</small>
+          <small>Objetivo Sistemas • edição direta, pendências e continuidade por PDF</small>
           <div class="obj-accent"></div>
         </div>
         """,
@@ -50,8 +66,6 @@ def render_header_fields(state: dict[str, Any]) -> None:
     st.subheader(HEADER_TITLE)
     render_page_intro("Clique em qualquer campo e digite diretamente. Nenhum formulário intermediário é necessário.")
     header = state.setdefault("header", {})
-
-    # Seis campos compactos em duas linhas de três colunas, como cabeçalho operacional.
     compact_fields = HEADER_FIELDS[:6]
     for start in range(0, len(compact_fields), 3):
         cols = st.columns(3)
@@ -59,74 +73,127 @@ def render_header_fields(state: dict[str, Any]) -> None:
             field_id = field_schema["id"]
             with cols[offset]:
                 value = st.text_input(
-                    field_schema["label"],
-                    value=str(header.get(field_id, "")),
-                    placeholder=field_schema.get("placeholder", ""),
-                    key=_key(f"header.{field_id}"),
+                    field_schema["label"], value=str(header.get(field_id, "")),
+                    placeholder=field_schema.get("placeholder", ""), key=_key(f"header.{field_id}")
                 )
                 _update_if_changed(header, field_id, value, state)
-
     obs_schema = HEADER_FIELDS[6]
     obs_id = obs_schema["id"]
-    value = st.text_area(
-        obs_schema["label"],
-        value=str(header.get(obs_id, "")),
-        height=78,
-        key=_key(f"header.{obs_id}"),
-    )
+    value = st.text_area(obs_schema["label"], value=str(header.get(obs_id, "")), height=78, key=_key(f"header.{obs_id}"))
     _update_if_changed(header, obs_id, value, state)
 
 
-def _render_check(stage_state: dict[str, Any], row: dict[str, Any], stage_index: int, state: dict[str, Any]) -> None:
-    checks = stage_state.setdefault("checks", {})
-    check_id = row["id"]
-    current = bool(checks.get(check_id, False))
-    checked = st.checkbox(
-        row["label"],
-        value=current,
-        key=_key(f"stage.{stage_index}.check.{check_id}"),
-    )
-    if checked != current:
-        checks[check_id] = checked
-        touch(state)
+def _status_badge(status: str) -> None:
+    meta = STATUS_META.get(status, STATUS_META["vazio"])
+    label = meta["label"] or "—"
+    st.markdown(f'<span class="obj-status-badge {meta["class"]}">{escape(label)}</span>', unsafe_allow_html=True)
 
 
-def _render_inline_checks(
-    stage_state: dict[str, Any], row: dict[str, Any], stage_index: int, state: dict[str, Any]
-) -> None:
-    items = row.get("items", [])
+def _render_item_controls(stage_state: dict[str, Any], check_id: str, label: str, stage_index: int, state: dict[str, Any]) -> None:
     checks = stage_state.setdefault("checks", {})
-    cols = st.columns(max(1, len(items)), gap="small")
-    for idx, item in enumerate(items):
-        check_id = item["id"]
-        current = bool(checks.get(check_id, False))
-        with cols[idx]:
-            checked = st.checkbox(
-                item["label"],
-                value=current,
-                key=_key(f"stage.{stage_index}.check.{check_id}"),
-            )
-        if checked != current:
-            checks[check_id] = checked
+    meta_map = stage_state.setdefault("item_meta", {})
+    item_meta = meta_map.setdefault(check_id, {"note": "", "responsible": "", "pending_active": False})
+    current = str(checks.get(check_id, "vazio"))
+    if current not in CHECK_STATUSES:
+        current = "ok" if bool(current) else "vazio"
+        checks[check_id] = current
+
+    status_col, text_col, obs_col = st.columns([0.72, 5.6, 0.9], gap="small", vertical_alignment="center")
+    with status_col:
+        _status_badge(current)
+        if st.button("↻", key=_key(f"stage.{stage_index}.cycle.{check_id}"), help="Clique para alternar: vazio → A.C → Ok → Disp.", use_container_width=True):
+            checks[check_id] = _next_status(current)
             touch(state)
+            st.rerun()
+    with text_col:
+        st.markdown(f'<div class="obj-check-label">{escape(label)}</div>', unsafe_allow_html=True)
+    with obs_col:
+        pop = st.popover("📝", help="Observação / responsável deste item", use_container_width=True)
+        with pop:
+            note = st.text_area(
+                "Observação / evidência", value=str(item_meta.get("note", "")),
+                key=_key(f"stage.{stage_index}.itemmeta.{check_id}.note"), height=90,
+                placeholder="Anotação rápida, evidência ou detalhe da pendência..."
+            )
+            responsible = st.text_input(
+                "Responsável", value=str(item_meta.get("responsible", "")),
+                key=_key(f"stage.{stage_index}.itemmeta.{check_id}.responsible"),
+                placeholder="Cliente, técnico, contador..."
+            )
+            pending_active = st.toggle(
+                "Observação representa pendência ativa", value=bool(item_meta.get("pending_active", False)),
+                key=_key(f"stage.{stage_index}.itemmeta.{check_id}.pending")
+            )
+            changed = False
+            if note != item_meta.get("note", ""):
+                item_meta["note"] = note; changed = True
+            if responsible != item_meta.get("responsible", ""):
+                item_meta["responsible"] = responsible; changed = True
+            if pending_active != bool(item_meta.get("pending_active", False)):
+                item_meta["pending_active"] = pending_active; changed = True
+            if changed:
+                touch(state)
+
+
+def _render_inline_checks(stage_state: dict[str, Any], row: dict[str, Any], stage_index: int, state: dict[str, Any]) -> None:
+    # Mantém o conteúdo integral, mas cada item usa o mesmo mecanismo de 4 estados.
+    for item in row.get("items", []):
+        _render_item_controls(stage_state, item["id"], item["label"], stage_index, state)
 
 
 def _render_field(stage_state: dict[str, Any], row: dict[str, Any], stage_index: int, state: dict[str, Any]) -> None:
     fields = stage_state.setdefault("fields", {})
     field_id = row["id"]
-    value = st.text_input(
-        row["label"],
-        value=str(fields.get(field_id, "")),
-        key=_key(f"stage.{stage_index}.field.{field_id}"),
-    )
+    value = st.text_input(row["label"], value=str(fields.get(field_id, "")), key=_key(f"stage.{stage_index}.field.{field_id}"))
     _update_if_changed(fields, field_id, value, state)
+
+
+def _apply_service_module_rule(stage_state: dict[str, Any], answer: str, state: dict[str, Any]) -> None:
+    if answer != "Não":
+        return
+    protected = {"modulo_servicos_sim", "modulo_servicos_nao"}
+    changed = False
+    for check_id in list(stage_state.setdefault("checks", {})):
+        if check_id not in protected and stage_state["checks"].get(check_id) != "dispensado":
+            stage_state["checks"][check_id] = "dispensado"
+            changed = True
+    if changed:
+        touch(state)
+
+
+def _render_service_question(stage_state: dict[str, Any], stage_index: int, state: dict[str, Any]) -> None:
+    current = str(stage_state.get("service_module", ""))
+    options = ["Não informado", "Sim", "Não"]
+    index = options.index(current) if current in options else 0
+    answer = st.radio(
+        "Cliente vai trabalhar com módulo de serviços?",
+        options, index=index, horizontal=True,
+        key=_key(f"stage.{stage_index}.service_module")
+    )
+    normalized = "" if answer == "Não informado" else answer
+    if normalized != current:
+        stage_state["service_module"] = normalized
+        if normalized == "Sim":
+            stage_state["checks"]["modulo_servicos_sim"] = "ok"
+            stage_state["checks"]["modulo_servicos_nao"] = "vazio"
+        elif normalized == "Não":
+            stage_state["checks"]["modulo_servicos_sim"] = "vazio"
+            stage_state["checks"]["modulo_servicos_nao"] = "ok"
+        touch(state)
+        _apply_service_module_rule(stage_state, normalized, state)
+        st.rerun()
+    _apply_service_module_rule(stage_state, normalized, state)
 
 
 def _render_stage_row(stage_state: dict[str, Any], row: dict[str, Any], stage_index: int, state: dict[str, Any]) -> None:
     row_type = row.get("type")
     if row_type == "check":
-        _render_check(stage_state, row, stage_index, state)
+        _render_item_controls(stage_state, row["id"], row["label"], stage_index, state)
     elif row_type == "inline_checks":
+        # A pergunta Sim/Não da etapa 03 tem controle dedicado logo acima.
+        ids = {i.get("id") for i in row.get("items", [])}
+        if stage_index == 2 and ids == {"modulo_servicos_sim", "modulo_servicos_nao"}:
+            return
         _render_inline_checks(stage_state, row, stage_index, state)
     elif row_type == "field":
         _render_field(stage_state, row, stage_index, state)
@@ -137,21 +204,17 @@ def _render_stage_row(stage_state: dict[str, Any], row: dict[str, Any], stage_in
 def _render_stage_card(stage_schema: dict[str, Any], stage_state: dict[str, Any], stage_index: int, state: dict[str, Any]) -> None:
     with st.container(border=True):
         st.markdown(f'<div class="obj-stage-title">{escape(stage_schema["title"])}</div>', unsafe_allow_html=True)
-        st.markdown(
-            f'<div class="obj-stage-objective"><strong>Objetivo:</strong> {escape(stage_schema["objective"])}</div>',
-            unsafe_allow_html=True,
-        )
-
+        st.markdown(f'<div class="obj-stage-objective"><strong>Objetivo:</strong> {escape(stage_schema["objective"])}</div>', unsafe_allow_html=True)
+        if stage_schema["id"] == "etapa_03":
+            _render_service_question(stage_state, stage_index, state)
         for row in stage_schema.get("prelude", []):
             _render_stage_row(stage_state, row, stage_index, state)
-
         for section in stage_schema.get("sections", []):
             title = section.get("title", "")
             if title:
                 st.markdown(f'<div class="obj-stage-group">{escape(title)}</div>', unsafe_allow_html=True)
             for row in section.get("rows", []):
                 _render_stage_row(stage_state, row, stage_index, state)
-
         st.markdown(f'<div class="obj-stage-footer-label">{escape(STAGE_FOOTER_LABEL)}</div>', unsafe_allow_html=True)
         footer = stage_state.setdefault("footer", {})
         footer_cols = st.columns(3, gap="small")
@@ -159,54 +222,39 @@ def _render_stage_card(stage_schema: dict[str, Any], stage_state: dict[str, Any]
             field_id = footer_schema["id"]
             with footer_cols[idx]:
                 value = st.text_input(
-                    footer_schema["label"],
-                    value=str(footer.get(field_id, "")),
-                    placeholder=footer_schema.get("placeholder", ""),
-                    key=_key(f"stage.{stage_index}.footer.{field_id}"),
+                    footer_schema["label"], value=str(footer.get(field_id, "")),
+                    placeholder=footer_schema.get("placeholder", ""), key=_key(f"stage.{stage_index}.footer.{field_id}")
                 )
                 _update_if_changed(footer, field_id, value, state)
 
 
 def render_checklist_grid(state: dict[str, Any]) -> None:
     st.subheader("9 ETAPAS DA IMPLANTAÇÃO")
-    render_page_intro("Todos os checkups respondem com um único clique. O conteúdo abaixo é integral e não é resumido.")
+    render_page_intro("Clique no botão de status para alternar: vazio → A.C → Ok → Disp. Use 📝 para observação/evidência do item.")
     stage_states = state.get("stages", [])
-
     for row_start in range(0, 9, 3):
         cols = st.columns(3, gap="medium")
         for offset in range(3):
             idx = row_start + offset
-            if idx >= len(STAGES) or idx >= len(stage_states):
-                continue
-            with cols[offset]:
-                _render_stage_card(STAGES[idx], stage_states[idx], idx, state)
+            if idx < len(STAGES) and idx < len(stage_states):
+                with cols[offset]:
+                    _render_stage_card(STAGES[idx], stage_states[idx], idx, state)
 
 
 def render_confirmation(state: dict[str, Any]) -> None:
     st.subheader(CONFIRMATION_TITLE)
     conf = state.setdefault("confirmation", {})
-
     row1 = st.columns([1.2, 1.0])
     for col_idx, schema_idx in enumerate([0, 1]):
         schema = CONFIRMATION_FIELDS[schema_idx]
         with row1[col_idx]:
-            value = st.text_input(
-                schema["label"],
-                value=str(conf.get(schema["id"], "")),
-                key=_key(f"confirmation.{schema['id']}"),
-            )
+            value = st.text_input(schema["label"], value=str(conf.get(schema["id"], "")), key=_key(f"confirmation.{schema['id']}"))
             _update_if_changed(conf, schema["id"], value, state)
-
     row2 = st.columns([1.2, 1.0, 0.9])
     for col_idx, schema_idx in enumerate([2, 3, 4]):
         schema = CONFIRMATION_FIELDS[schema_idx]
         with row2[col_idx]:
-            value = st.text_input(
-                schema["label"],
-                value=str(conf.get(schema["id"], "")),
-                placeholder=schema.get("placeholder", ""),
-                key=_key(f"confirmation.{schema['id']}"),
-            )
+            value = st.text_input(schema["label"], value=str(conf.get(schema["id"], "")), placeholder=schema.get("placeholder", ""), key=_key(f"confirmation.{schema['id']}"))
             _update_if_changed(conf, schema["id"], value, state)
 
 
@@ -214,7 +262,6 @@ def render_observations(state: dict[str, Any]) -> None:
     st.subheader("OBSERVAÇÕES POR ETAPA")
     render_page_intro("São 9 áreas independentes para registros manuais e anotações longas do analista.")
     stage_states = state.get("stages", [])
-
     for row_start in range(0, 9, 3):
         cols = st.columns(3, gap="medium")
         for offset in range(3):
@@ -226,16 +273,62 @@ def render_observations(state: dict[str, Any]) -> None:
                 with st.container(border=True):
                     st.markdown(f'<div class="obj-stage-title compact">{escape(STAGES[idx]["title"])}</div>', unsafe_allow_html=True)
                     obs = st.text_area(
-                        f"Observações da {STAGES[idx]['title']}",
-                        value=str(stage_state.get("observations", "")),
-                        height=170,
-                        label_visibility="collapsed",
-                        placeholder="Digite as observações desta etapa...",
-                        key=_key(f"stage.{idx}.observations"),
+                        f"Observações da {STAGES[idx]['title']}", value=str(stage_state.get("observations", "")),
+                        height=170, label_visibility="collapsed", placeholder="Digite as observações desta etapa...",
+                        key=_key(f"stage.{idx}.observations")
                     )
                     if obs != stage_state.get("observations", ""):
-                        stage_state["observations"] = obs
-                        touch(state)
+                        stage_state["observations"] = obs; touch(state)
+
+
+def collect_pending_items(state: dict[str, Any]) -> list[dict[str, str]]:
+    result: list[dict[str, str]] = []
+    stage_states = state.get("stages", [])
+    for idx, stage_schema in enumerate(STAGES):
+        if idx >= len(stage_states):
+            continue
+        stage_state = stage_states[idx]
+        checks = stage_state.get("checks", {})
+        meta = stage_state.get("item_meta", {})
+        label_map: dict[str, str] = {}
+        rows = list(stage_schema.get("prelude", []))
+        for section in stage_schema.get("sections", []):
+            rows.extend(section.get("rows", []))
+        for row in rows:
+            if row.get("type") == "check":
+                label_map[row["id"]] = row["label"]
+            elif row.get("type") == "inline_checks":
+                for item in row.get("items", []):
+                    label_map[item["id"]] = item["label"]
+        for check_id, label in label_map.items():
+            status = str(checks.get(check_id, "vazio"))
+            item_meta = meta.get(check_id, {}) if isinstance(meta.get(check_id, {}), dict) else {}
+            note = str(item_meta.get("note", "")).strip()
+            pending_active = bool(item_meta.get("pending_active", False))
+            if status == "aguardando_cliente" or (note and pending_active):
+                result.append({
+                    "ID": f"{idx+1:02d}.{len(result)+1:02d}",
+                    "ETAPA": stage_schema["title"],
+                    "PENDÊNCIA": label,
+                    "RESPONSÁVEL": str(item_meta.get("responsible", "")).strip(),
+                    "STATUS": "A.C" if status == "aguardando_cliente" else "Obs. ativa",
+                    "OBSERVAÇÃO / EVIDÊNCIA": note,
+                })
+    return result
+
+
+def render_pending_section(state: dict[str, Any]) -> None:
+    pending = collect_pending_items(state)
+    st.subheader("PENDÊNCIAS DA IMPLANTAÇÃO")
+    c1, c2 = st.columns([1, 4])
+    with c1:
+        st.metric("Pendências ativas", len(pending))
+    with c2:
+        st.caption("Entram automaticamente itens em Aguardando cliente e observações marcadas como pendência ativa.")
+    if not pending:
+        st.success("Nenhuma pendência ativa no momento.")
+        return
+    st.dataframe(pending, use_container_width=True, hide_index=True, column_order=["ID", "ETAPA", "PENDÊNCIA", "RESPONSÁVEL", "STATUS", "OBSERVAÇÃO / EVIDÊNCIA"])
 
 
 def render_history(state: dict[str, Any]) -> None:
@@ -244,7 +337,6 @@ def render_history(state: dict[str, Any]) -> None:
     if not history:
         st.caption("Nenhuma finalização diária registrada até o momento.")
         return
-
     st.caption("🔒 Registros anteriores são somente leitura. Checkups e demais textos continuam editáveis.")
     for entry in reversed(history):
         timestamp = str(entry.get("timestamp", ""))
@@ -252,21 +344,12 @@ def render_history(state: dict[str, Any]) -> None:
             display_date = datetime.fromisoformat(timestamp).strftime("%d/%m/%Y %H:%M")
         except Exception:
             display_date = timestamp
-
         finalized_by = escape(str(entry.get("finalized_by", "")).strip())
         actor = f" • {finalized_by}" if finalized_by else ""
         phrase_1 = escape(str(entry.get("phrase_1", "")))
         phrase_2 = escape(str(entry.get("phrase_2", "")))
-        display_date = escape(display_date)
-
         st.markdown(
-            f"""
-            <div class="obj-history">
-                <div class="obj-history-date">🔒 {display_date}{actor}</div>
-                <div><strong>1.</strong> {phrase_1}</div>
-                <div><strong>2.</strong> {phrase_2}</div>
-                <div class="obj-lock">Histórico bloqueado para edição.</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+            f'<div class="obj-history"><div class="obj-history-date">🔒 {escape(display_date)}{actor}</div>'
+            f'<div><strong>1.</strong> {phrase_1}</div><div><strong>2.</strong> {phrase_2}</div>'
+            '<div class="obj-lock">Histórico bloqueado para edição.</div></div>', unsafe_allow_html=True
         )

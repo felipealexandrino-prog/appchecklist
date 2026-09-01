@@ -205,14 +205,14 @@ def _row_height(row: dict[str, Any], font_size: float, width: float) -> float:
     leading = font_size * 1.14
     row_type = row.get("type")
     if row_type == "check":
-        lines = _wrap_width(row["label"], FONT, font_size, width - 9)
+        lines = _wrap_width(row["label"], FONT, font_size, width - 15)
         return max(font_size + 1.2, len(lines) * leading) + 0.9
     if row_type == "inline_checks":
         items = row.get("items", [])
         col_w = width / max(1, len(items))
         max_lines = 1
         for item in items:
-            max_lines = max(max_lines, len(_wrap_width(item["label"], FONT, font_size, col_w - 8)))
+            max_lines = max(max_lines, len(_wrap_width(item["label"], FONT, font_size, col_w - 15)))
         return max(font_size + 1.2, max_lines * leading) + 0.9
     if row_type == "field":
         return font_size * 1.30 + 1.1
@@ -246,15 +246,27 @@ def _stage_font_size(stage_schema: dict[str, Any], width: float, available_h: fl
     return max(size, 3.35)
 
 
-def _draw_check(c: canvas.Canvas, checked: bool, x: float, y_top: float, size: float) -> None:
-    box = max(4.1, size + 0.25)
-    _set_stroke(c, BRAND["orange"] if checked else BRAND["muted"])
-    c.rect(x, y_top - box + 0.5, box, box, fill=0, stroke=1)
-    if checked:
-        _set_fill(c, BRAND["orange"])
-        c.setFont(FONT_BOLD, max(3.6, size * 0.92))
-        c.drawString(x + 0.7, y_top - box + 0.7, "X")
-
+def _draw_check(c: canvas.Canvas, status: str, x: float, y_top: float, size: float) -> float:
+    """Desenha o status compacto do item e retorna a largura ocupada."""
+    normalized = status if status in {"vazio", "aguardando_cliente", "ok", "dispensado"} else ("ok" if status else "vazio")
+    config = {
+        "vazio": ("", BRAND["white"], BRAND["border"], BRAND["muted"]),
+        "aguardando_cliente": ("A.C", BRAND.get("status_waiting", "#F4C542"), BRAND.get("status_waiting", "#F4C542"), "#332500"),
+        "ok": ("Ok", BRAND.get("status_ok", BRAND["success"]), BRAND.get("status_ok", BRAND["success"]), BRAND["white"]),
+        "dispensado": ("Disp.", BRAND.get("status_dispensed", "#2457B8"), BRAND.get("status_dispensed", "#2457B8"), BRAND["white"]),
+    }
+    label, bg, border, fg = config[normalized]
+    badge_w = 12.8
+    badge_h = max(4.4, size + 1.2)
+    _set_fill(c, bg); _set_stroke(c, border)
+    c.roundRect(x, y_top - badge_h + 0.5, badge_w, badge_h, 1.4, fill=1, stroke=1)
+    if label:
+        _set_fill(c, fg)
+        fs = max(2.6, min(size * .75, 3.25))
+        c.setFont(FONT_BOLD, fs)
+        tw = _string_width(label, FONT_BOLD, fs)
+        c.drawString(x + (badge_w - tw) / 2, y_top - badge_h + 1.3, label)
+    return badge_w
 
 def _draw_stage_row(c: canvas.Canvas, stage_state: dict[str, Any], row: dict[str, Any], x: float, y_top: float, width: float, font_size: float) -> float:
     leading = font_size * 1.14
@@ -263,12 +275,12 @@ def _draw_stage_row(c: canvas.Canvas, stage_state: dict[str, Any], row: dict[str
     fields = stage_state.get("fields", {})
 
     if row_type == "check":
-        _draw_check(c, bool(checks.get(row["id"], False)), x, y_top, font_size)
-        lines = _wrap_width(row["label"], FONT, font_size, width - 9)
+        _draw_check(c, str(checks.get(row["id"], "vazio")), x, y_top, font_size)
+        lines = _wrap_width(row["label"], FONT, font_size, width - 15)
         _set_fill(c, BRAND["text"])
         c.setFont(FONT, font_size)
         for idx, line in enumerate(lines):
-            c.drawString(x + 8, y_top - font_size + 0.7 - idx * leading, line)
+            c.drawString(x + 14.5, y_top - font_size + 0.7 - idx * leading, line)
         return y_top - (max(font_size + 1.2, len(lines) * leading) + 0.9)
 
     if row_type == "inline_checks":
@@ -277,13 +289,13 @@ def _draw_stage_row(c: canvas.Canvas, stage_state: dict[str, Any], row: dict[str
         max_lines = 1
         for idx, item in enumerate(items):
             bx = x + idx * col_w
-            _draw_check(c, bool(checks.get(item["id"], False)), bx, y_top, font_size)
-            lines = _wrap_width(item["label"], FONT, font_size, col_w - 8)
+            _draw_check(c, str(checks.get(item["id"], "vazio")), bx, y_top, font_size)
+            lines = _wrap_width(item["label"], FONT, font_size, col_w - 15)
             max_lines = max(max_lines, len(lines))
             _set_fill(c, BRAND["text"])
             c.setFont(FONT, font_size)
             for line_idx, line in enumerate(lines):
-                c.drawString(bx + 8, y_top - font_size + 0.7 - line_idx * leading, line)
+                c.drawString(bx + 14.5, y_top - font_size + 0.7 - line_idx * leading, line)
         return y_top - (max(font_size + 1.2, max_lines * leading) + 0.9)
 
     if row_type == "field":
@@ -554,6 +566,144 @@ def _draw_page_two(c: canvas.Canvas, state: dict[str, Any]) -> tuple[list[int], 
     return overflow_stages, next_history
 
 
+
+def _stage_check_labels(stage_schema: dict[str, Any]) -> dict[str, str]:
+    labels: dict[str, str] = {}
+    rows = list(stage_schema.get("prelude", []))
+    for section in stage_schema.get("sections", []):
+        rows.extend(section.get("rows", []))
+    for row in rows:
+        if row.get("type") == "check":
+            labels[row["id"]] = row["label"]
+        elif row.get("type") == "inline_checks":
+            for item in row.get("items", []):
+                labels[item["id"]] = item["label"]
+    return labels
+
+
+def _collect_pending(state: dict[str, Any]) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    stage_states = state.get("stages", [])
+    for idx, stage_schema in enumerate(STAGES):
+        if idx >= len(stage_states):
+            continue
+        stage_state = stage_states[idx]
+        labels = _stage_check_labels(stage_schema)
+        checks = stage_state.get("checks", {})
+        meta = stage_state.get("item_meta", {})
+        stage_counter = 0
+        for check_id, label in labels.items():
+            status = str(checks.get(check_id, "vazio"))
+            im = meta.get(check_id, {}) if isinstance(meta.get(check_id, {}), dict) else {}
+            note = str(im.get("note", "")).strip()
+            if status == "aguardando_cliente" or (note and bool(im.get("pending_active", False))):
+                stage_counter += 1
+                rows.append({
+                    "ID": f"{idx+1:02d}.{stage_counter:02d}",
+                    "ETAPA": stage_schema["title"],
+                    "PENDÊNCIA": label,
+                    "RESPONSÁVEL": str(im.get("responsible", "")).strip(),
+                    "STATUS": "A.C" if status == "aguardando_cliente" else "Obs. ativa",
+                    "OBSERVAÇÃO / EVIDÊNCIA": note,
+                })
+    return rows
+
+
+def _collect_item_notes(state: dict[str, Any]) -> list[tuple[str, str, str, str]]:
+    notes: list[tuple[str, str, str, str]] = []
+    stage_states = state.get("stages", [])
+    for idx, stage_schema in enumerate(STAGES):
+        if idx >= len(stage_states):
+            continue
+        labels = _stage_check_labels(stage_schema)
+        meta = stage_states[idx].get("item_meta", {})
+        for check_id, label in labels.items():
+            im = meta.get(check_id, {}) if isinstance(meta.get(check_id, {}), dict) else {}
+            note = str(im.get("note", "")).strip()
+            if note:
+                notes.append((stage_schema["title"], label, str(im.get("responsible", "")).strip(), note))
+    return notes
+
+
+def _draw_table_page(c: canvas.Canvas, title: str, columns: list[tuple[str, float]], rows: list[list[str]], page_label: str) -> int:
+    """Desenha uma tabela corporativa e retorna quantas linhas couberam."""
+    header_bottom = _draw_brand_header(c, page_label)
+    _set_fill(c, BRAND["navy"]); c.setFont(FONT_BOLD, 7.2)
+    c.drawString(MARGIN, header_bottom - 13, title)
+    x = MARGIN
+    y_top = header_bottom - 23
+    table_w = PAGE_W - 2 * MARGIN
+    header_h = 15
+    _set_fill(c, BRAND["navy"]); c.rect(x, y_top - header_h, table_w, header_h, fill=1, stroke=0)
+    cx = x
+    for label, frac in columns:
+        cw = table_w * frac
+        _set_fill(c, BRAND["white"]); c.setFont(FONT_BOLD, 4.6)
+        _draw_fitted(c, label, cx + 3, y_top - 10, cw - 6, font=FONT_BOLD, size=4.6, min_size=3.2)
+        cx += cw
+    cursor = y_top - header_h
+    consumed = 0
+    for ridx, row in enumerate(rows):
+        wrapped: list[list[str]] = []
+        max_lines = 1
+        for value, (_, frac) in zip(row, columns):
+            lines = _wrap_width(value, FONT, 4.5, table_w * frac - 6)
+            wrapped.append(lines)
+            max_lines = max(max_lines, len(lines))
+        rh = max(13, 5 + max_lines * 5.3)
+        if cursor - rh < MARGIN:
+            break
+        _set_fill(c, BRAND["surface"] if ridx % 2 == 0 else BRAND["white"])
+        _set_stroke(c, BRAND["border"])
+        c.rect(x, cursor - rh, table_w, rh, fill=1, stroke=1)
+        cx = x
+        for cidx, (value, (_, frac)) in enumerate(zip(row, columns)):
+            cw = table_w * frac
+            if cidx:
+                c.line(cx, cursor, cx, cursor - rh)
+            if title.startswith("PENDÊNCIAS") and cidx == 4:
+                status = value
+                bg = BRAND.get("status_waiting", "#F4C542") if status == "A.C" else BRAND.get("status_dispensed", "#2457B8")
+                fg = "#332500" if status == "A.C" else BRAND["white"]
+                _set_fill(c, bg); c.roundRect(cx + 3, cursor - 11, min(cw-6, 31), 8, 2, fill=1, stroke=0)
+                _set_fill(c, fg); c.setFont(FONT_BOLD, 4.2); c.drawString(cx + 5, cursor - 8.7, status)
+            else:
+                _set_fill(c, BRAND["text"]); c.setFont(FONT, 4.5)
+                for li, line in enumerate(wrapped[cidx]):
+                    c.drawString(cx + 3, cursor - 8 - li * 5.3, line)
+            cx += cw
+        cursor -= rh
+        consumed += 1
+    return consumed
+
+
+def _draw_pending_pages(c: canvas.Canvas, state: dict[str, Any]) -> None:
+    pending = _collect_pending(state)
+    if not pending:
+        return
+    columns = [("ID", .06), ("ETAPA", .18), ("PENDÊNCIA", .28), ("RESPONSÁVEL", .14), ("STATUS", .09), ("OBSERVAÇÃO / EVIDÊNCIA", .25)]
+    rows = [[r[k] for k in ("ID", "ETAPA", "PENDÊNCIA", "RESPONSÁVEL", "STATUS", "OBSERVAÇÃO / EVIDÊNCIA")] for r in pending]
+    offset = 0; page = 1
+    while offset < len(rows):
+        c.showPage()
+        used = _draw_table_page(c, "PENDÊNCIAS DA IMPLANTAÇÃO", columns, rows[offset:], f"Pendências {page}")
+        if used <= 0: break
+        offset += used; page += 1
+
+
+def _draw_item_note_pages(c: canvas.Canvas, state: dict[str, Any]) -> None:
+    notes = _collect_item_notes(state)
+    if not notes:
+        return
+    columns = [("ETAPA", .20), ("ITEM", .32), ("RESPONSÁVEL", .16), ("OBSERVAÇÃO / EVIDÊNCIA", .32)]
+    rows = [[a,b,c_,d] for a,b,c_,d in notes]
+    offset = 0; page = 1
+    while offset < len(rows):
+        c.showPage()
+        used = _draw_table_page(c, "OBSERVAÇÕES POR ITEM DE CHECKLIST", columns, rows[offset:], f"Observações por item {page}")
+        if used <= 0: break
+        offset += used; page += 1
+
 def _draw_text_continuation_page(c: canvas.Canvas, title: str, sections: list[tuple[str, str]], page_no: int) -> list[tuple[str, str]]:
     """Renderiza o máximo possível e devolve somente o conteúdo ainda não impresso."""
     header_bottom = _draw_brand_header(c, f"Continuação {page_no}")
@@ -621,6 +771,9 @@ def _visual_pdf(state: dict[str, Any]) -> bytes:
     _draw_page_one(c, state)
     c.showPage()
     overflow_stages, next_history = _draw_page_two(c, state)
+
+    _draw_pending_pages(c, state)
+    _draw_item_note_pages(c, state)
 
     # Páginas 1 e 2 permanecem o modelo principal. Páginas adicionais só são
     # criadas se observações/histórico digitados pelo usuário excederem a área

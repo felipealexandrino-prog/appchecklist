@@ -164,3 +164,15 @@ Não é necessário banco, volume persistente ou serviço externo.
 ## 10. Observação de segurança e imutabilidade
 
 O histórico é imutável **pela aplicação**: registros anteriores não recebem widgets de edição e cada registro possui checksum SHA-256 para detecção de alteração acidental. Como o projeto deliberadamente não possui banco nem segredo persistente no servidor, não é possível garantir imutabilidade criptográfica contra alguém que deliberadamente edite o arquivo PDF/JSON fora do sistema.
+
+## Versão 4 - estados inteligentes, observações por item e pendências
+
+Cada item do checklist deixou de ser booleano e possui quatro estados persistidos: `vazio`, `aguardando_cliente`, `ok` e `dispensado`. Na interface, um clique no controle de ciclo avança para o próximo estado. O indicador visual usa A.C (amarelo), Ok (verde) e Disp. (azul).
+
+O botão 📝 de cada item abre edição rápida de **Observação / evidência**, **Responsável** e o marcador **Observação representa pendência ativa**. Esses dados são gravados no estado JSON interno do PDF e restaurados integralmente na reimportação.
+
+A aba **Pendências** consolida automaticamente itens em `Aguardando cliente` e itens cuja observação esteja marcada como pendência ativa. A tabela contém ID, Etapa, Pendência, Responsável, Status e Observação / Evidência.
+
+Na etapa 03, a pergunta **Cliente vai trabalhar com módulo de serviços?** é um controle Sim/Não dedicado. Ao selecionar **Não**, todos os itens operacionais internos do módulo são automaticamente atualizados para `Dispensado`; a resposta Não permanece registrada no item original correspondente.
+
+O PDF mantém as duas páginas-base do checklist em A4 Landscape. Quando existem pendências e/ou observações por item, páginas suplementares corporativas são adicionadas sem remover ou resumir nenhum conteúdo original. O estado estruturado completo continua embutido como `checklist_state.json`, com fallback de metadados; `pypdf` é usado para o estado e `pdfplumber` fica disponível para inspeção textual/fallback de PDFs sem estado estruturado.

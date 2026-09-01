@@ -13,23 +13,30 @@ from config.checklist_schema import (
     STAGES,
 )
 
+CHECK_STATUSES = ("vazio", "aguardando_cliente", "ok", "dispensado")
+
 
 def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def _stage_defaults(stage_schema: dict[str, Any]) -> dict[str, Any]:
-    checks: dict[str, bool] = {}
+    checks: dict[str, str] = {}
+    item_meta: dict[str, dict[str, Any]] = {}
     fields: dict[str, str] = {}
 
     def consume_rows(rows: list[dict[str, Any]]) -> None:
         for row in rows:
             row_type = row.get("type")
             if row_type == "check":
-                checks[row["id"]] = False
+                check_id = row["id"]
+                checks[check_id] = "vazio"
+                item_meta[check_id] = {"note": "", "responsible": "", "pending_active": False}
             elif row_type == "inline_checks":
                 for item in row.get("items", []):
-                    checks[item["id"]] = False
+                    check_id = item["id"]
+                    checks[check_id] = "vazio"
+                    item_meta[check_id] = {"note": "", "responsible": "", "pending_active": False}
             elif row_type == "field":
                 fields[row["id"]] = ""
 
@@ -37,14 +44,18 @@ def _stage_defaults(stage_schema: dict[str, Any]) -> dict[str, Any]:
     for section in stage_schema.get("sections", []):
         consume_rows(section.get("rows", []))
 
-    return {
+    result = {
         "id": stage_schema["id"],
         "title": stage_schema["title"],
         "checks": checks,
+        "item_meta": item_meta,
         "fields": fields,
         "footer": {field["id"]: "" for field in STAGE_FOOTER_FIELDS},
         "observations": "",
     }
+    if stage_schema["id"] == "etapa_03":
+        result["service_module"] = ""
+    return result
 
 
 def new_state() -> dict[str, Any]:

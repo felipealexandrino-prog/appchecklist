@@ -14,6 +14,7 @@ from components import (
     render_history,
     render_observations,
     render_page_intro,
+    render_pending_section,
 )
 from config.checklist_schema import APP_NAME
 from models import new_state
@@ -62,13 +63,13 @@ def invalidate_export_if_changed() -> None:
 
 
 def checklist_progress(state: dict) -> tuple[int, int]:
-    checked = 0
+    resolved = 0
     total = 0
     for stage in state.get("stages", []):
         checks = stage.get("checks", {})
         total += len(checks)
-        checked += sum(1 for value in checks.values() if value)
-    return checked, total
+        resolved += sum(1 for value in checks.values() if value in ("ok", "dispensado"))
+    return resolved, total
 
 
 init_session()
@@ -116,13 +117,13 @@ with st.sidebar:
     st.divider()
     checked, total = checklist_progress(state)
     progress = checked / total if total else 0
-    st.metric("Checkups concluídos", f"{checked}/{total}")
+    st.metric("Itens resolvidos", f"{checked}/{total}")
     st.progress(progress)
     st.caption("Sem banco de dados: o PDF exportado é o arquivo de continuidade do trabalho.")
 
 hero()
 
-page1, page2 = st.tabs(["Página 1 · Checklist", "Página 2 · Observações e histórico"])
+page1, page2, pending_tab = st.tabs(["Página 1 · Checklist", "Página 2 · Observações e histórico", "Pendências"])
 
 with page1:
     render_page_intro(
@@ -219,3 +220,8 @@ with page2:
             st.caption("O download corresponde ao estado finalizado acima.")
         else:
             st.info("O download é liberado somente após a finalização com as 2 frases obrigatórias.")
+
+
+with pending_tab:
+    render_page_intro("Lista dinâmica consolidada das pendências ativas da implantação.")
+    render_pending_section(st.session_state.checklist_state)

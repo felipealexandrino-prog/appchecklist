@@ -7,7 +7,7 @@ resumos, divergências ou duplicação de conteúdo em arquivos diferentes.
 
 APP_NAME = "Checklist Inteligente de Implantação ERP"
 COMPANY_NAME = "Objetivo Sistemas"
-SCHEMA_VERSION = "2.0"
+SCHEMA_VERSION = "3.0"
 
 BRAND = {
     "navy": "#191D3A",
@@ -17,7 +17,10 @@ BRAND = {
     "muted": "#667085",
     "border": "#D9DDE7",
     "surface": "#F8F9FC",
-    "success": "#237A57",
+    "success": "#17834A",
+    "status_waiting": "#F4C542",
+    "status_ok": "#17834A",
+    "status_dispensed": "#2457B8",
     "warning": "#A15C00",
     "danger": "#B42318",
 }

@@ -109,6 +109,31 @@ def apply_styles() -> None:
             margin: -.2rem 0 .85rem 0;
         }}
 
+
+        .obj-check-label {
+            color: var(--text-color) !important;
+            font-size: .80rem;
+            line-height: 1.22;
+            padding-top: .18rem;
+        }
+        .obj-status-badge {
+            display: block;
+            width: 100%;
+            min-width: 42px;
+            text-align: center;
+            padding: .18rem .25rem;
+            border-radius: 7px;
+            font-size: .70rem;
+            font-weight: 800;
+            border: 1px solid color-mix(in srgb, var(--text-color) 18%, transparent);
+            box-sizing: border-box;
+        }
+        .obj-status-badge.empty { background: var(--secondary-background-color); color: var(--text-color); opacity: .55; }
+        .obj-status-badge.waiting { background: #F4C542; color: #3C2C00 !important; border-color: #D5A900; }
+        .obj-status-badge.ok { background: #17834A; color: #FFFFFF !important; border-color: #126B3C; }
+        .obj-status-badge.dispensed { background: #2457B8; color: #FFFFFF !important; border-color: #1C4595; }
+        [data-testid="stPopover"] button { min-height: 2rem; padding-left: .4rem; padding-right: .4rem; }
+
         .obj-stage-title {{
             color: var(--text-color) !important;
             font-size: .96rem;
