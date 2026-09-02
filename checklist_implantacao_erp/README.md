@@ -1,5 +1,6 @@
 # Checklist Inteligente de Implantação ERP — Objetivo Sistemas
 
+ DESENVOLVIDO POR FELIPE ALEXANDRINO
 Web app em **Python + Streamlit**, sem banco de dados, para editar o checklist oficial de implantação, gerar PDF A4 Landscape e continuar a edição posteriormente importando o próprio PDF.
 
 A versão atual contém **na íntegra** o conteúdo operacional informado pela Objetivo Sistemas: 9 etapas, subgrupos, objetivos, notas, campos específicos, rodapé individual de cada card, confirmação geral e 9 áreas de observações. Nenhum item do checklist é resumido no PDF.
