@@ -280,6 +280,48 @@ def apply_styles() -> None:
         margin-top: 5px;
     }
 
+    .obj-observation-card {
+        position: relative;
+        min-height: 260px;
+        margin-bottom: 1rem;
+        overflow: hidden;
+        border: 1px solid color-mix(in srgb, var(--text-color) 18%, transparent);
+        border-radius: 13px;
+        background: var(--secondary-background-color);
+        color: var(--text-color);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+    }
+    .obj-observation-card-accent {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 4px;
+        background: __ORANGE__;
+    }
+    .obj-observation-card-title {
+        margin: 0 12px 0 13px;
+        padding: .78rem .1rem .58rem .2rem;
+        color: var(--text-color) !important;
+        font-size: .86rem;
+        line-height: 1.2;
+        font-weight: 900;
+        border-bottom: 1px dashed color-mix(in srgb, var(--text-color) 16%, transparent);
+    }
+    .obj-observation-card-body {
+        padding: .18rem 13px .8rem 13px;
+    }
+    .obj-observation-blank-lines {
+        display: flex;
+        flex-direction: column;
+        gap: 2rem;
+        padding-top: 1.35rem;
+    }
+    .obj-observation-blank-lines span {
+        display: block;
+        height: 1px;
+        width: 100%;
+        background: color-mix(in srgb, var(--text-color) 15%, transparent);
+    }
+
     .obj-observation-entry {
         padding: .52rem .1rem .58rem .1rem;
         border-bottom: 1px solid color-mix(in srgb, var(--text-color) 14%, transparent);
@@ -293,8 +335,9 @@ def apply_styles() -> None:
     }
     .obj-observation-text {
         color: var(--text-color) !important;
-        font-size: .76rem;
+        font-size: .72rem;
         line-height: 1.34;
+        opacity: .70;
     }
     .obj-observation-empty {
         color: var(--text-color) !important;

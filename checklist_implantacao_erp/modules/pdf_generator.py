@@ -13,7 +13,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
-from modules.checklist_items import iter_stage_items, stage_name
+from modules.checklist_items import collect_stage_item_observations, iter_stage_items, stage_name
 
 from config.checklist_schema import (
     APP_NAME,
@@ -520,26 +520,15 @@ def _draw_page_one(c: canvas.Canvas, state: dict[str, Any]) -> None:
 
 
 def _observation_entries(stage_schema: dict[str, Any], stage_state: dict[str, Any], stage_index: int) -> list[dict[str, str]]:
-    entries: list[dict[str, str]] = []
-    meta = stage_state.get("item_meta", {})
-    for item in iter_stage_items(stage_schema, stage_index):
-        item_meta = meta.get(item["check_id"], {}) if isinstance(meta.get(item["check_id"], {}), dict) else {}
-        note = str(item_meta.get("note", "")).strip()
-        if note:
-            entries.append({
-                "kind": "item",
-                "heading": f'{item["display_id"]} - {item["label"]}',
-                "text": note,
-            })
-    general = str(stage_state.get("observations", "")).strip()
-    if general:
-        entries.append({
-            "kind": "general",
-            "heading": "OBSERVAÇÃO GERAL DA ETAPA",
-            "text": general,
-        })
-    return entries
-
+    """Entradas somente leitura da Página 2, vindas exclusivamente de + Obs."""
+    return [
+        {
+            "kind": "item",
+            "heading": f'{entry["ID"]} - {entry["TÓPICO"]}',
+            "text": entry["OBSERVAÇÃO"],
+        }
+        for entry in collect_stage_item_observations(stage_schema, stage_state, stage_index)
+    ]
 
 def _draw_observation_card(
     c: canvas.Canvas,
@@ -569,7 +558,7 @@ def _draw_observation_card(
     cursor = body_top
     remaining: list[dict[str, str]] = []
     heading_size = 4.25
-    body_size = 4.15
+    body_size = 3.85
     heading_lead = 5.0
     body_lead = 4.85
     content_w = w - 14
@@ -596,7 +585,7 @@ def _draw_observation_card(
         for line in heading_lines:
             c.drawString(x + 7, cursor, line)
             cursor -= heading_lead
-        _set_fill(c, BRAND["text"])
+        _set_fill(c, BRAND["muted"])
         c.setFont(FONT, body_size)
         for line in text_lines:
             c.drawString(x + 7, cursor, line)
@@ -785,7 +774,7 @@ def _draw_observation_continuation_pages(
                 max_text_lines = max(1, int((cursor - bottom - 6) / body_lead))
                 visible = text_lines[:max_text_lines]
                 remainder = text_lines[max_text_lines:]
-                _set_fill(c, BRAND["text"])
+                _set_fill(c, BRAND["muted"])
                 c.setFont(FONT, body_size)
                 for line in visible:
                     c.drawString(x + 9, cursor, line)

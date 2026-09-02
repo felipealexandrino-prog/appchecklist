@@ -17,7 +17,7 @@ from config.checklist_schema import (
     STAGES,
 )
 from models.checklist_state import CHECK_STATUSES, SERVICE_DECISION_IDS, stage_progress, touch
-from modules.checklist_items import iter_stage_items, stage_name
+from modules.checklist_items import build_observation_card_html, collect_stage_item_observations, iter_stage_items, stage_name
 
 STATUS_META = {
     "vazio": {"label": "—", "short": "", "class": "empty"},
@@ -111,7 +111,7 @@ def _render_item_controls(stage_state: dict[str, Any], check_id: str, label: str
     with text_col:
         st.markdown(f'<div class="obj-check-label">{escape(label)}</div>', unsafe_allow_html=True)
     with obs_col:
-        pop = st.popover("📝", help="Observação / responsável deste item", use_container_width=True)
+        pop = st.popover("+ Obs", help="Observação / responsável deste item", use_container_width=True)
         with pop:
             note = st.text_area(
                 "Observação / evidência", value=str(item_meta.get("note", "")),
@@ -169,7 +169,7 @@ def _render_check_field_controls(stage_state: dict[str, Any], row: dict[str, Any
         )
         _update_if_changed(fields, check_id, value, state)
     with obs_col:
-        pop = st.popover("📝", help="Observação / responsável deste item", use_container_width=True)
+        pop = st.popover("+ Obs", help="Observação / responsável deste item", use_container_width=True)
         with pop:
             note = st.text_area(
                 "Observação / evidência", value=str(item_meta.get("note", "")),
@@ -304,7 +304,7 @@ def _render_stage_card(stage_schema: dict[str, Any], stage_state: dict[str, Any]
 
 def render_checklist_grid(state: dict[str, Any]) -> None:
     st.subheader("9 ETAPAS DA IMPLANTAÇÃO")
-    render_page_intro("Clique no botão de status para alternar: vazio → A.C → Ok → Disp. Use 📝 para observação/evidência do item.")
+    render_page_intro("Clique no botão de status para alternar: vazio → A.C → Ok → Disp. Use + Obs para observação/evidência do item.")
     stage_states = state.get("stages", [])
     for row_start in range(0, 9, 3):
         cols = st.columns(3, gap="medium")
@@ -332,64 +332,26 @@ def render_confirmation(state: dict[str, Any]) -> None:
             _update_if_changed(conf, schema["id"], value, state)
 
 
-def _stage_item_observations(stage_schema: dict[str, Any], stage_state: dict[str, Any], stage_index: int) -> list[dict[str, str]]:
-    meta = stage_state.get("item_meta", {})
-    result: list[dict[str, str]] = []
-    for item in iter_stage_items(stage_schema, stage_index):
-        item_meta = meta.get(item["check_id"], {}) if isinstance(meta.get(item["check_id"], {}), dict) else {}
-        note = str(item_meta.get("note", "")).strip()
-        if not note:
-            continue
-        result.append({
-            "ID": item["display_id"],
-            "TÓPICO": item["label"],
-            "OBSERVAÇÃO": note,
-        })
-    return result
-
-
 def render_observations(state: dict[str, Any]) -> None:
     st.subheader("OBSERVAÇÕES POR ETAPA")
     render_page_intro(
-        "As observações vinculadas aos itens aparecem automaticamente no módulo correto. "
-        "O campo inferior de cada card continua disponível para registro manual adicional do analista."
+        "Visualização automática e somente leitura. As informações abaixo são puxadas exclusivamente "
+        "das observações/evidências registradas pelo botão + Obs de cada item do checklist."
     )
     stage_states = state.get("stages", [])
     for row_start in range(0, 9, 3):
         cols = st.columns(3, gap="medium")
         for offset in range(3):
             idx = row_start + offset
-            if idx >= len(STAGES) or idx >= len(stage_states):
+            if idx >= len(STAGES):
                 continue
-            stage_state = stage_states[idx]
-            item_notes = _stage_item_observations(STAGES[idx], stage_state, idx)
+            stage_state = stage_states[idx] if idx < len(stage_states) else {}
+            item_notes = collect_stage_item_observations(STAGES[idx], stage_state, idx)
             with cols[offset]:
-                with st.container(border=True):
-                    st.markdown(f'<div class="obj-stage-title compact">{escape(STAGES[idx]["title"])}</div>', unsafe_allow_html=True)
-                    if item_notes:
-                        for item_note in item_notes:
-                            safe_note = escape(item_note["OBSERVAÇÃO"]).replace("\n", "<br>")
-                            st.markdown(
-                                f'<div class="obj-observation-entry">'
-                                f'<div class="obj-observation-topic"><strong>{escape(item_note["ID"])} - {escape(item_note["TÓPICO"])}</strong></div>'
-                                f'<div class="obj-observation-text">{safe_note}</div>'
-                                f'</div>',
-                                unsafe_allow_html=True,
-                            )
-                    else:
-                        st.markdown('<div class="obj-observation-empty">Nenhuma observação vinculada a item nesta etapa.</div>', unsafe_allow_html=True)
-
-                    obs = st.text_area(
-                        "Registro manual adicional",
-                        value=str(stage_state.get("observations", "")),
-                        height=110,
-                        placeholder="Anotação geral/longa desta etapa...",
-                        key=_key(f"stage.{idx}.observations"),
-                    )
-                    if obs != stage_state.get("observations", ""):
-                        stage_state["observations"] = obs
-                        touch(state)
-
+                st.markdown(
+                    build_observation_card_html(STAGES[idx]["title"], item_notes),
+                    unsafe_allow_html=True,
+                )
 
 def collect_pending_items(state: dict[str, Any]) -> list[dict[str, str]]:
     """Lista apenas pendências reais: A.C ou item explicitamente aberto e ainda não resolvido."""

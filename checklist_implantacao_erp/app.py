@@ -141,7 +141,7 @@ with page1:
 
 with page2:
     render_page_intro(
-        "Página 2 — observações vinculadas por item/etapa, registros manuais, Pendências da Implantação e histórico diário imutável."
+        "Página 2 — observações automáticas vinculadas aos itens por etapa, Pendências da Implantação e histórico diário imutável."
     )
     render_observations(state)
     st.divider()

@@ -198,3 +198,8 @@ A aba **Pendências** consolida automaticamente itens em `Aguardando cliente` e 
 Na etapa 03, a pergunta **Cliente vai trabalhar com módulo de serviços?** é um controle Sim/Não dedicado. Ao selecionar **Não**, todos os itens operacionais internos do módulo são automaticamente atualizados para `Dispensado`; a resposta Não permanece registrada no item original correspondente.
 
 O PDF mantém as duas páginas-base do checklist em A4 Landscape. Quando existem pendências e/ou observações por item, páginas suplementares corporativas são adicionadas sem remover ou resumir nenhum conteúdo original. O estado estruturado completo continua embutido como `checklist_state.json`, com fallback de metadados; `pypdf` é usado para o estado e `pdfplumber` fica disponível para inspeção textual/fallback de PDFs sem estado estruturado.
+
+### Observações por etapa (somente leitura)
+
+A Página 2 não possui campos de edição próprios. Cada card é preenchido automaticamente apenas pelas observações/evidências registradas no botão **+ Obs** dos itens da Página 1. O mesmo coletor de dados é usado pela interface Streamlit e pelo gerador ReportLab, evitando divergência entre tela e PDF. Campos gerais de observação de versões anteriores permanecem no estado interno apenas para compatibilidade de importação, mas não são exibidos nem impressos nessa grade.
+

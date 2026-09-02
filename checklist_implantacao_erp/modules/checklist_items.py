@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from html import escape
 from typing import Any
 
 SERVICE_DECISION_IDS = {"modulo_servicos_sim", "modulo_servicos_nao"}
@@ -43,3 +44,52 @@ def stage_name(stage_schema: dict[str, Any]) -> str:
     if ". " in title[:4]:
         return title.split(". ", 1)[1]
     return title
+
+def collect_stage_item_observations(
+    stage_schema: dict[str, Any], stage_state: dict[str, Any], stage_index: int
+) -> list[dict[str, str]]:
+    """Observações de itens preenchidas via + Obs, agrupáveis por etapa.
+
+    Esta é a fonte única usada tanto pela interface Streamlit quanto pelo PDF.
+    Observações gerais legadas da etapa não entram nesta coleção.
+    """
+    meta = stage_state.get("item_meta", {})
+    result: list[dict[str, str]] = []
+    for item in iter_stage_items(stage_schema, stage_index):
+        raw_meta = meta.get(item["check_id"], {})
+        item_meta = raw_meta if isinstance(raw_meta, dict) else {}
+        note = str(item_meta.get("note", "")).strip()
+        if not note:
+            continue
+        result.append({
+            "ID": item["display_id"],
+            "TÓPICO": item["label"],
+            "OBSERVAÇÃO": note,
+        })
+    return result
+
+
+
+def build_observation_card_html(stage_title: str, item_notes: list[dict[str, str]]) -> str:
+    """HTML somente leitura do card de observações para a interface Streamlit."""
+    entries: list[str] = []
+    for item_note in item_notes:
+        safe_note = escape(item_note["OBSERVAÇÃO"]).replace("\n", "<br>")
+        entries.append(
+            '<div class="obj-observation-entry">'
+            f'<div class="obj-observation-topic"><strong>{escape(item_note["ID"])} - {escape(item_note["TÓPICO"])}</strong></div>'
+            f'<div class="obj-observation-text">{safe_note}</div>'
+            '</div>'
+        )
+    body = ''.join(entries) if entries else (
+        '<div class="obj-observation-blank-lines" aria-label="Sem observações nesta etapa">'
+        '<span></span><span></span><span></span><span></span><span></span>'
+        '</div>'
+    )
+    return (
+        '<div class="obj-observation-card">'
+        '<div class="obj-observation-card-accent"></div>'
+        f'<div class="obj-observation-card-title">{escape(stage_title)}</div>'
+        f'<div class="obj-observation-card-body">{body}</div>'
+        '</div>'
+    )
